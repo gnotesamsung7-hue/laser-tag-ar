@@ -27,7 +27,7 @@ const CONFIG = {
 
 let human = null, loading = null, running = false, video = null, busy = false, timer = null;
 let opts = { body: false, hz: 4 };
-let mode = 'friendly', colorTag = {}, layer = null;
+let mode = 'friendly', colorTag = {}, layer = null, external = false;
 const boxes = [];
 const cv = document.createElement('canvas');
 cv.width = cv.height = 24;
@@ -52,7 +52,19 @@ export function startPeople(vid, o, m, tags) {
   running = true; people.list = []; render();
   return loadPeople().then(ok => { if (ok && running) loop(); return ok; });
 }
-export function stopPeople() { running = false; clearTimeout(timer); people.list = []; render(); }
+export function stopPeople() { running = false; external = false; clearTimeout(timer); people.list = []; render(); }
+
+// Room-mapping mode: ARCore owns the camera, so faces come from the app (ML Kit) in screen coordinates.
+export function usePeopleExternal(m) {
+  stopPeople();
+  external = true; running = true; mode = m || 'friendly';
+  layer = document.getElementById('people');
+}
+export function externalFaces(list) {
+  if (!external || people.test) return;
+  people.list = list.map(f => { const p = { face: f, body: null, color: null }; p.hit = hitRect(p); return p; });
+  render();
+}
 
 async function loop() {
   if (!running) return;
@@ -128,6 +140,7 @@ export function classify(data) {
 
 // Map between camera-frame coordinates (0..1) and the screen (video uses object-fit: cover).
 function cover() {
+  if (external) return { s: 1, vw: innerWidth, vh: innerHeight, ox: 0, oy: 0 };
   const W = innerWidth, H = innerHeight, vw = (video && video.videoWidth) || W, vh = (video && video.videoHeight) || H;
   const s = Math.max(W / vw, H / vh);
   return { s, vw, vh, ox: (W - vw * s) / 2, oy: (H - vh * s) / 2 };

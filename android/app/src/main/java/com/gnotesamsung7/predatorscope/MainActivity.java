@@ -4,10 +4,12 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.print.PrintManager;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -17,18 +19,23 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import androidx.webkit.WebViewAssetLoader;
 
 import java.util.ArrayList;
 
-/** Minimal WebView wrapper for the game in assets/www. Served over https so camera, mic and WebRTC work. */
+/**
+ * WebView wrapper for the game in assets/www. Served over https so camera, mic and WebRTC work.
+ * In mapped mode, ArLayer draws the ARCore camera behind the see-through WebView.
+ */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/assets/www/index.html";
     private static final int REQ_PERMS = 7;
 
     private WebView web;
+    private ArLayer ar;
     private PermissionRequest pending;
 
     @Override
@@ -36,7 +43,13 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web = new WebView(this);
-        setContentView(web);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        ar = new ArLayer(this, web);
+        FrameLayout root = new FrameLayout(this);
+        ViewGroup.LayoutParams full = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        root.addView(ar.gl, full);
+        root.addView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
         immersive();
 
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
@@ -96,6 +109,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        if (code == ArLayer.REQ_AR) { ar.onPermission(has(Manifest.permission.CAMERA)); return; }
         if (code != REQ_PERMS || pending == null) return;
         ArrayList<String> ok = new ArrayList<>();
         for (String r : pending.getResources()) {
@@ -118,6 +132,17 @@ public class MainActivity extends Activity {
                 startActivity(Intent.createChooser(i, "Share Predator Scope"));
             });
         }
+
+        /** "supported", "unsupported" or "unknown" (ARCore room mapping). */
+        @JavascriptInterface
+        public String arStatus() { return ArLayer.status(MainActivity.this); }
+
+        /** Starts room mapping; the answer comes back as PS_AR.status(...). */
+        @JavascriptInterface
+        public void arStart() { runOnUiThread(() -> ar.start()); }
+
+        @JavascriptInterface
+        public void arStop() { runOnUiThread(() -> ar.stop()); }
 
         @JavascriptInterface
         public void printPage() {
@@ -152,14 +177,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() { web.onPause(); super.onPause(); }
+    protected void onPause() { ar.pause(); web.onPause(); super.onPause(); }
 
     @Override
-    protected void onResume() { super.onResume(); web.onResume(); }
+    protected void onResume() { super.onResume(); web.onResume(); ar.resume(); }
 
     @Override
     protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
     @Override
-    protected void onDestroy() { web.destroy(); super.onDestroy(); }
+    protected void onDestroy() { ar.destroy(); web.destroy(); super.onDestroy(); }
 }

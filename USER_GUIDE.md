@@ -1,6 +1,6 @@
 # Predator Scope – User Guide
 
-Version 1.1.0 · December 2026
+Version 1.2.0 · December 2026
 
 ## What it is
 
@@ -44,6 +44,25 @@ Tips for the hunt:
 - Tap the weapon name at the bottom left to switch weapons.
 - Tap **⌖** to make the way you face "straight ahead" again.
 - Tap **II** to pause.
+
+### Room mapping (most newer phones)
+
+On phones that support Google's AR, the game maps your room while you play.
+
+1. After **SOLO HUNT** or **CO-OP** starts, you see **MAPPING ROOM · MOVE YOUR PHONE SLOWLY**.
+2. Point the phone at the floor and walls. Move it slowly from side to side.
+3. A glowing grid appears on the floor and walls it finds. **FLOOR LOCKED** shows when the floor is found.
+4. The first wave starts.
+
+What changes in a mapped room:
+
+- Bots stand and walk on your real floor.
+- Bots hide behind real walls and step out to shoot. Walls stop your shots and theirs.
+- Some bots burst out of a wall with a glowing crack.
+- You can walk around. Bots stay where they are in the room.
+- The Colossus is too big to hide. You see it, and can hit it, through walls.
+
+The first time, the phone may ask to install **Google Play Services for AR**. Tap **Install**. The next hunt maps the room. If your phone can't map rooms, the game plays as before and shows **ROOM MAPPING NOT AVAILABLE**.
 
 ### Real people show as FRIENDLY
 
@@ -165,7 +184,9 @@ Open **SETTINGS**.
 - If the app won't install, turn on **Allow from this source** for your browser or files app.
 - If the camera view stays dark, open phone **Settings**, then **Apps**, **Predator Scope**, **Permissions**. Turn on **Camera**.
 - If the screen says **No camera · holo arena mode**, the camera is blocked. You can still play on a glowing grid.
-- If the view drifts or faces the wrong way, tap **⌖**.
+- If the view drifts or faces the wrong way, tap **⌖**. (In a mapped room, the view follows your real direction, so **⌖** isn't needed.)
+- If **MAPPING ROOM** stays on screen, add light and aim at a floor with some pattern or objects. Plain white floors are hard to map. The hunt starts after 8 seconds anyway.
+- If bots seem to float or sink, move the phone slowly over the floor until **FLOOR LOCKED** shows.
 - If turning the phone does nothing, your phone may have no gyro sensor. Drag on the screen to look around instead.
 - If you hear no sound, check **SETTINGS**. Make sure **Mute all sounds** is off. Turn up the phone volume.
 - If co-op won't link, check both phones are on the same Wi-Fi. Try the host phone's hotspot instead. Then pair again.
@@ -179,4 +200,4 @@ Open **SETTINGS**.
 
 ## Version
 
-Predator Scope 1.1.0 · December 2026
+Predator Scope 1.2.0 · December 2026

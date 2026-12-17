@@ -1,6 +1,6 @@
-# SPEC v3 (locked) — Predator Scope
+# SPEC v4 (locked) — Predator Scope
 
-v2 locked 2026-12-17 · v3 locked 2026-12-17
+v2 locked 2026-12-17 · v3 locked 2026-12-17 · v4 locked 2026-12-17
 
 - **Goal:** Phone laser shooter. Camera view with a crosshair; the trigger fires a laser sound and shoots enemy bots.
 - **Deliverables:** `www/` game (single page + modules), `www/qr-card.html`, Android WebView wrapper, GitHub Actions signed build to a Release named `laser-tag-ar.apk`, `USER_GUIDE.md`, `ART_PROMPTS.md`, `NOTES.md`.
@@ -19,5 +19,8 @@ v2 locked 2026-12-17 · v3 locked 2026-12-17
   12. (v3) Who got hit: each player picks a shirt color (red/yellow/green/blue); the app reads it under the person.
   13. (v3) Solo/co-op: real people get a green FRIENDLY box and shots at them are blocked.
   14. (v3) Player hits stored in the Hit Log.
-- **Assumptions:** AR = camera feed + gyro (3-DoF), no plane tracking; points per hit + kill bonus; fixed weapon prices; signing secrets only in GitHub Secrets. (v3) 5-minute matches, 100 health, weapon damage rebalanced for PvP, back in 5 s, most tag-outs wins; hunter mode off in PvP; no images saved or sent; co-op stays 2 players.
+  15. (v4) Live ARCore room mapping in solo and co-op (floors, walls, 6-DoF tracking).
+  16. (v4) Bots walk on the real floor. 17. Walls hide bots and block shots both ways. 18. Some bots burst out of walls.
+  19. (v4) Neon scan grid on mapped surfaces. 20. Phones without ARCore play like v1.1.0.
+- **Assumptions:** AR = camera feed + gyro (3-DoF), no plane tracking; points per hit + kill bonus; fixed weapon prices; signing secrets only in GitHub Secrets. (v3) 5-minute matches, 100 health, weapon damage rebalanced for PvP, back in 5 s, most tag-outs wins; hunter mode off in PvP; no images saved or sent; co-op stays 2 players. (v4) ARCore owns the camera in mapped mode, so faces come from ML Kit in the app; PvP keeps the web camera; in co-op only the host's walls drive hiding and wall spawns; the Colossus ignores walls.
 - **Out of scope:** Play Store, online multiplayer, true world-tracking AR, recognizing who someone is from their face.

@@ -1,11 +1,12 @@
 // The hunt: AR camera view, gyro aiming, crosshair + trigger, bots from 6 cm to 16 m,
-// enemy shots, waves, hit storage, Wi-Fi co-op sync, 3-player PvP and the hidden hunter mode.
+// enemy shots, waves, hit storage, Wi-Fi co-op sync, 3-player PvP, ARCore room mapping and the hidden hunter mode.
 import { THREE, S, registerView, setView, gridMaterial, accentColor } from './scene.js';
 import { buildBot, makeMats, HIT } from './models.js';
 import { WEAPONS, BOTS, BOT_TYPES, SHOTS, PVP } from './config.js';
 import { settings, progress, saveProgress, recordHit, flushHits } from './store.js';
 import { audio } from './audio.js';
-import { startPeople, stopPeople, personAt, SHIRTS } from './people.js';
+import { startPeople, stopPeople, personAt, SHIRTS, usePeopleExternal, externalFaces } from './people.js';
+import { AR, arSupported, arStart, arStop } from './ar.js';
 
 const $ = id => document.getElementById(id);
 const V = THREE.Vector3;
@@ -93,7 +94,7 @@ function init() {
 
   view = {
     scene, camera, fpsCap: () => 0,
-    resize(w, h) { camera.aspect = w / h; camera.fov = w < h ? 62 : 42; camera.updateProjectionMatrix(); },
+    resize(w, h) { if (ROOM.on) return; camera.aspect = w / h; camera.fov = w < h ? 62 : 42; camera.updateProjectionMatrix(); },
     update,
   };
   registerView(view);
@@ -161,7 +162,10 @@ function onOrient(e) {
   }
   G.qT.copy(qYaw.setFromAxisAngle(UP, G.yawOff)).multiply(qDev);
 }
-export function recenter() { G.needCal = true; G.dragYaw = 0; G.dragPitch = 0; audio.ui('blip'); }
+export function recenter() {
+  if (ROOM.on) { announce('ROOM MAPPING KEEPS YOUR REAL DIRECTION', null, 1500); return; }
+  G.needCal = true; G.dragYaw = 0; G.dragPitch = 0; audio.ui('blip');
+}
 
 function weapon() { return WMAP[progress.equipped] || WEAPONS[0]; }
 function cycleWeapon() {
@@ -235,13 +239,27 @@ function centerOf(b, out) { const p = b.g.position; return out.set(p.x, p.y + HI
 function spawnBot(type) {
   const def = BOTS[type];
   const spread = type === 'colossus' ? 40 : G.wave < 3 ? 70 : G.wave < 6 ? 120 : 180;
-  const a = THREE.MathUtils.degToRad(rand(-spread, spread));
-  const d = rand(def.dist[0], def.dist[1]);
   let y = 0;
   if (type === 'mite') y = rand(1.1, 1.8);
   else if (type === 'wasp') y = rand(1.4, 3.2);
-  const b = makeBot(type, new V(Math.sin(a) * d, y, -Math.cos(a) * d), G.nextId++);
-  if (type === 'colossus') { audio.play('giant'); G.shake = Math.max(G.shake, 0.6); }
+  if (ROOM.on && (type === 'hound' || type === 'trooper') && ROOM.walls.length && Math.random() < 0.35) {
+    const b = wallBurst(type);
+    if (b) return b;
+  }
+  const base = ROOM.on ? facingYaw() : 0;
+  let a = 0, d = 0;
+  for (let tries = 0; tries < 6; tries++) {
+    a = base + THREE.MathUtils.degToRad(rand(-spread, spread));
+    d = rand(def.dist[0], def.dist[1]);
+    if (!ROOM.on || def.boss) break;
+    // Indoors: stay on the near side of a mapped wall.
+    const t = rayWall(tmp.set(EYE.x, 1, EYE.z), tmp2.set(Math.sin(a), 0, -Math.cos(a)));
+    if (t > d + 0.5) break;
+    if (t > 2.2) { d = t - 0.7; break; }
+  }
+  const b = makeBot(type, new V(EYE.x + Math.sin(a) * d, y, EYE.z - Math.cos(a) * d), G.nextId++);
+  if (type === 'colossus') { audio.play('giant'); G.shake = Math.max(G.shake, 0.6); if (ROOM.on) seeThroughWalls(b); }
+  else if (ROOM.on && (type === 'trooper' || type === 'brute') && Math.random() < 0.6) takeCover(b);
   return b;
 }
 
@@ -264,6 +282,10 @@ function startWave(n) {
   if (n % 5 === 0) setTimeout(() => G.active && announce('⚠ COLOSSUS INBOUND · 5 STORIES TALL', null, 2600), 900);
 }
 function waveUpdate(dt) {
+  if (G.waveState === 'mapping') {
+    if (ROOM.floor || G.time > 8) { G.waveState = 'inter'; G.interT = 1; $('hCamNote').hidden = true; }
+    return;
+  }
   if (G.waveState === 'inter') {
     G.interT -= dt;
     if (G.interT <= 0) startWave(G.wave + 1);
@@ -289,25 +311,29 @@ function waveUpdate(dt) {
 
 function aiBot(b, dt) {
   const d = b.def, p = b.g.position;
-  const flat = Math.max(0.05, Math.hypot(p.x, p.z));
+  // Everything is measured from the player, who can walk around in room-mapping mode.
+  const dx = p.x - EYE.x, dz = p.z - EYE.z;
+  const flat = Math.max(0.05, Math.hypot(dx, dz));
   b.walk = 0;
-  if (b.type === 'hound') {
+  if (b.cover) {
+    coverMove(b, dt);
+  } else if (b.type === 'hound') {
     if (b.mode === 'approach') {
-      if (flat > 2.2) { const s = d.speed * dt; p.x -= p.x / flat * s; p.z -= p.z / flat * s; b.walk = d.speed; }
+      if (flat > 2.2) { const s = d.speed * dt; p.x -= dx / flat * s; p.z -= dz / flat * s; b.walk = d.speed; }
       else b.mode = 'lunge';
     } else if (b.mode === 'lunge') {
-      const s = d.speed * 3 * dt; p.x -= p.x / flat * s; p.z -= p.z / flat * s; b.walk = d.speed * 3;
+      const s = d.speed * 3 * dt; p.x -= dx / flat * s; p.z -= dz / flat * s; b.walk = d.speed * 3;
       if (flat < 1.1) { hurt(8); b.mode = 'retreat'; }
     } else {
-      const s = d.speed * 1.5 * dt; p.x += p.x / flat * s; p.z += p.z / flat * s; b.walk = d.speed * 1.5;
+      const s = d.speed * 1.5 * dt; p.x += dx / flat * s; p.z += dz / flat * s; b.walk = d.speed * 1.5;
       if (flat > 7) b.mode = 'approach';
     }
   } else {
     const minD = b.type === 'colossus' ? 30 : b.type === 'mite' ? 0.9 : d.dist[0] * 0.55;
-    if (flat > minD) { const s = d.speed * dt; p.x -= p.x / flat * s; p.z -= p.z / flat * s; b.walk = d.speed; }
+    if (flat > minD) { const s = d.speed * dt; p.x -= dx / flat * s; p.z -= dz / flat * s; b.walk = d.speed; }
     else {
-      const ang = Math.atan2(p.x, -p.z) + b.strafe * d.speed * 0.4 * dt / flat;
-      p.x = Math.sin(ang) * flat; p.z = -Math.cos(ang) * flat; b.walk = d.speed * 0.4;
+      const ang = Math.atan2(dx, -dz) + b.strafe * d.speed * 0.4 * dt / flat;
+      p.x = EYE.x + Math.sin(ang) * flat; p.z = EYE.z - Math.cos(ang) * flat; b.walk = d.speed * 0.4;
       if (Math.random() < dt * 0.15) b.strafe *= -1;
     }
   }
@@ -317,8 +343,12 @@ function aiBot(b, dt) {
   }
   if (d.fire) {
     b.fireT -= dt;
-    b.charging = b.fireT < 0.6;
-    if (b.fireT <= 0) { spawnProj(b); b.fireT = d.fire * rand(0.7, 1.3); }
+    const canShoot = !b.cover || b.cover.peeking;
+    b.charging = b.fireT < 0.6 && canShoot;
+    if (b.fireT <= 0) {
+      if (canShoot && clearShot(b)) { spawnProj(b); b.fireT = d.fire * rand(0.7, 1.3); }
+      else b.fireT = 0.5;
+    }
   }
   if (b.type === 'mite' && flat < 1.6) {
     b.zapT -= dt;
@@ -392,6 +422,11 @@ function updateProjs(dt) {
       p.tgt.addScaledVector(p.vel, dt);
       p.pos.addScaledVector(p.vel, dt).lerp(p.tgt, 1 - Math.exp(-dt * 10));
     } else {
+      if (ROOM.on && !p.big && ROOM.walls.length) {
+        const step = p.vel.length() * dt;
+        const wt = rayWall(p.pos, tmp3.copy(p.vel).normalize());
+        if (wt <= step) { spark(p.pos.clone().addScaledVector(tmp3, wt), p.r * 2, p.pos.distanceTo(EYE)); removeProj(p); continue; }
+      }
       p.pos.addScaledVector(p.vel, dt);
       const d = p.pos.distanceTo(EYE);
       if (d < 0.55 + p.r * 0.5) { hurt(p.dmg); removeProj(p); continue; }
@@ -451,6 +486,14 @@ function cast(o, dir, all) {
     out.push({ kind: 'proj', obj: p, t: Math.max(0.05, tca - Math.sqrt(r * r - d2)) });
   }
   out.sort((a, b) => a.t - b.t);
+  if (ROOM.on && ROOM.walls.length) {
+    // Walls stop shots, except at the Colossus, which is too big to hide.
+    const wt = rayWall(o, dir);
+    const kept = out.filter(h => h.t < wt || (h.kind === 'bot' ? h.obj.def.boss : h.obj.big));
+    const bossFirst = kept.length && (kept[0].kind === 'bot' ? kept[0].obj.def.boss : kept[0].obj.big);
+    if (wt < 80 && !bossFirst && (all || !kept.length || kept[0].t > wt)) kept.wall = wt;
+    return all ? kept : Object.assign(kept.slice(0, 1), { wall: kept.wall });
+  }
   return all ? out : out.slice(0, 1);
 }
 
@@ -474,7 +517,11 @@ function fire(w, lock) {
       dir.normalize();
     }
     const hits = cast(o, dir, w.pierce);
-    const endT = hits.length ? (w.pierce ? Math.max(hits[hits.length - 1].t + 4, 30) : hits[0].t) : 80;
+    let endT = hits.length ? (w.pierce ? Math.max(hits[hits.length - 1].t + 4, 30) : hits[0].t) : 80;
+    if (hits.wall !== undefined && (!hits.length || w.pierce)) {
+      endT = Math.min(endT, hits.wall);
+      spark(o.clone().addScaledVector(dir, hits.wall), 0.3, hits.wall);
+    }
     const end = o.clone().addScaledVector(dir, endT);
     const muzzle = camera.localToWorld(new V(w.id === 'twin' && i ? -0.12 : 0.12, -0.17, -0.35));
     spawnBeam(muzzle, end, w, 'me');
@@ -829,9 +876,11 @@ function onLinkDown() {
 // ---------- loop ----------
 function update(dt) {
   if (!G.active) return;
-  if (G.gyro) camera.quaternion.slerp(G.qT, Math.min(1, dt * 22));
+  if (ROOM.on) roomUpdate(dt);
+  else if (G.gyro) camera.quaternion.slerp(G.qT, Math.min(1, dt * 22));
   else camera.quaternion.setFromEuler(eul.set(G.dragPitch, G.dragYaw, 0, 'YXZ'));
-  if (G.shake > 0 && S.fx !== 'off') {
+  if (ROOM.on) { /* the phone's real position is the camera */ }
+  else if (G.shake > 0 && S.fx !== 'off') {
     G.shake = Math.max(0, G.shake - dt * 1.8);
     camera.position.set(EYE.x + rand(-1, 1) * G.shake * 0.03, EYE.y + rand(-1, 1) * G.shake * 0.03, EYE.z);
   } else camera.position.copy(EYE);
@@ -888,6 +937,198 @@ function clearWorld() {
   sparks.forEach(s => { s.life = 0; s.p.visible = false; });
   rings.forEach(r => { r.life = 0; r.m.visible = false; });
   $('floaters').innerHTML = '';
+}
+
+// ---------- ARCore room mapping: real floor, walls, cover, wall bursts, neon scan grid ----------
+// ARCore's world is in meters with y up. The game keeps its floor at y = 0, so everything is shifted by ROOM.ground.
+const ROOM = { on: false, ground: null, ground0: null, floor: false, ver: -1, walls: [], surf: new Map(), cracks: [], gridMat: null, occMat: null };
+const tmpM = new THREE.Matrix4(), tmpS = new V();
+
+function roomMats() {
+  if (ROOM.gridMat) return;
+  ROOM.gridMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uColor: { value: new THREE.Color() }, uAlpha: { value: 0.55 } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `uniform vec3 uColor; uniform float uAlpha; varying vec2 vP;
+      void main(){ vec2 q = vP / 0.4; vec2 g = abs(fract(q - 0.5) - 0.5) / fwidth(q);
+        float l = 1.0 - min(min(g.x, g.y), 1.0); gl_FragColor = vec4(uColor, (l * 0.9 + 0.05) * uAlpha); }`,
+  });
+  // Invisible walls that still hide whatever is behind them.
+  ROOM.occMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+}
+function enterRoom() {
+  roomMats();
+  ROOM.gridMat.uniforms.uColor.value.copy(beamColor);
+  Object.assign(ROOM, { on: true, ground: null, ground0: null, floor: false, ver: -1, walls: [] });
+  document.body.classList.add('ar');
+  arena.visible = false;
+  G.gyro = true; // no drag-to-look: the phone's real movement aims
+  if (G.mode !== 'guest') G.waveState = 'mapping';
+  $('hCamNote').textContent = 'MAPPING ROOM · MOVE YOUR PHONE SLOWLY';
+  $('hCamNote').hidden = false;
+  usePeopleExternal('friendly');
+  AR.onFaces = externalFaces;
+}
+function leaveRoom() {
+  if (!ROOM.on) return;
+  arStop();
+  AR.onFaces = null;
+  ROOM.on = false;
+  ROOM.surf.forEach(s => { scene.remove(s.grid); if (s.occ) scene.remove(s.occ); s.geo.dispose(); });
+  ROOM.surf.clear(); ROOM.walls = [];
+  ROOM.cracks.forEach(c => { scene.remove(c.l); c.l.geometry.dispose(); c.l.material.dispose(); });
+  ROOM.cracks = [];
+  document.body.classList.remove('ar');
+  $('hCamNote').textContent = 'No camera · holo arena mode';
+  view.resize(innerWidth, innerHeight);
+}
+function facingYaw() { const f = tmp3.set(0, 0, -1).applyQuaternion(camera.quaternion); return Math.atan2(f.x, -f.z); }
+
+function roomUpdate(dt) {
+  if (!AR.view) return;
+  tmpM.fromArray(AR.view).invert();
+  tmpM.decompose(camera.position, camera.quaternion, tmpS);
+  if (ROOM.ground0 === null) ROOM.ground0 = camera.position.y - 1.45; // until a real floor is found
+  if (AR.planesVer !== ROOM.ver) syncSurfaces(camera.position.y);
+  camera.position.y -= ROOM.ground !== null ? ROOM.ground : ROOM.ground0;
+  camera.projectionMatrix.fromArray(AR.proj);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(1 / AR.proj[5]));
+  EYE.copy(camera.position);
+  for (let i = ROOM.cracks.length - 1; i >= 0; i--) {
+    const c = ROOM.cracks[i];
+    c.life -= dt;
+    c.l.material.opacity = Math.max(0, c.life / 1.5);
+    if (c.life <= 0) { scene.remove(c.l); c.l.geometry.dispose(); c.l.material.dispose(); ROOM.cracks.splice(i, 1); }
+  }
+}
+
+function syncSurfaces(camY) {
+  ROOM.ver = AR.planesVer;
+  // The floor is the lowest big upward surface well below the phone (not a table top).
+  for (const p of AR.planes) {
+    if (p.t !== 'f' || p.x * p.z < 0.3 || camY - p.m[13] < 0.6) continue;
+    if (ROOM.ground === null || p.m[13] < ROOM.ground - 0.05) ROOM.ground = p.m[13];
+    if (!ROOM.floor) { ROOM.floor = true; $('hCamNote').hidden = true; announce('FLOOR LOCKED', null, 1000); }
+  }
+  const g = ROOM.ground !== null ? ROOM.ground : (ROOM.ground0 || 0);
+  const seen = new Set();
+  ROOM.walls = [];
+  for (const p of AR.planes) {
+    seen.add(p.id);
+    let s = ROOM.surf.get(p.id);
+    if (!s || Math.abs(s.x - p.x) > 0.05 || Math.abs(s.z - p.z) > 0.05) {
+      if (s) { scene.remove(s.grid); if (s.occ) scene.remove(s.occ); s.geo.dispose(); }
+      const geo = new THREE.PlaneGeometry(p.x, p.z).rotateX(-Math.PI / 2);
+      s = { x: p.x, z: p.z, geo, grid: new THREE.Mesh(geo, ROOM.gridMat), occ: p.t === 'w' ? new THREE.Mesh(geo, ROOM.occMat) : null };
+      [s.grid, s.occ].forEach(m => { if (m) { m.matrixAutoUpdate = false; m.frustumCulled = false; scene.add(m); } });
+      if (s.occ) s.occ.renderOrder = -1;
+      ROOM.surf.set(p.id, s);
+    }
+    tmpM.fromArray(p.m);
+    tmpM.elements[13] -= g;
+    s.grid.matrix.copy(tmpM); s.grid.matrixWorldNeedsUpdate = true;
+    if (s.occ) { s.occ.matrix.copy(tmpM); s.occ.matrixWorldNeedsUpdate = true; }
+    if (p.t === 'w') {
+      const e = tmpM.elements;
+      ROOM.walls.push({
+        c: new V(e[12], e[13], e[14]), ax: new V(e[0], e[1], e[2]).normalize(), n: new V(e[4], e[5], e[6]).normalize(),
+        az: new V(e[8], e[9], e[10]).normalize(), hx: p.x / 2, hz: p.z / 2,
+      });
+    }
+  }
+  ROOM.surf.forEach((s, id) => { if (!seen.has(id)) { scene.remove(s.grid); if (s.occ) scene.remove(s.occ); s.geo.dispose(); ROOM.surf.delete(id); } });
+}
+
+// Distance along a ray to the nearest mapped wall, or Infinity.
+function rayWall(o, dir) {
+  let best = Infinity;
+  for (const w of ROOM.walls) {
+    const den = w.n.dot(dir);
+    if (Math.abs(den) < 1e-4) continue;
+    const t = w.n.x * (w.c.x - o.x) + w.n.y * (w.c.y - o.y) + w.n.z * (w.c.z - o.z);
+    const tt = t / den;
+    if (tt <= 0.02 || tt >= best) continue;
+    const px = o.x + dir.x * tt - w.c.x, py = o.y + dir.y * tt - w.c.y, pz = o.z + dir.z * tt - w.c.z;
+    if (Math.abs(px * w.ax.x + py * w.ax.y + pz * w.ax.z) <= w.hx && Math.abs(px * w.az.x + py * w.az.y + pz * w.az.z) <= w.hz) best = tt;
+  }
+  return best;
+}
+function clearShot(b) {
+  if (!ROOM.on || b.def.boss || !ROOM.walls.length) return true;
+  const from = centerOf(b, new V());
+  const to = new V().subVectors(EYE, from);
+  const dist = to.length();
+  return rayWall(from, to.normalize()) >= dist;
+}
+
+// The Colossus towers over the room: drawn through walls, and walls don't stop shots at it.
+function seeThroughWalls(b) {
+  [b.line, b.body, b.eye].forEach(m => { m.depthTest = false; });
+  b.g.traverse(o => { o.renderOrder = 5; });
+}
+
+// Cover: hide behind a wall, step out past its edge to shoot, step back.
+function takeCover(b) {
+  const p = b.g.position;
+  let wall = null, bd = 15;
+  for (const w of ROOM.walls) { const d = Math.hypot(w.c.x - p.x, w.c.z - p.z); if (d < bd && w.hx > 0.4) { bd = d; wall = w; } }
+  if (!wall) return;
+  const side = Math.sign(wall.n.dot(tmp.subVectors(EYE, wall.c))) || 1; // which side the player is on
+  const behind = wall.c.clone().addScaledVector(wall.n, -side * 0.8);
+  const u = rand(-0.5, 0.5) * wall.hx;
+  const dir = Math.random() < 0.5 ? -1 : 1;
+  b.cover = {
+    hide: new V(behind.x + wall.ax.x * u, 0, behind.z + wall.ax.z * u),
+    peek: new V(behind.x + wall.ax.x * dir * (wall.hx + 0.6), 0, behind.z + wall.ax.z * dir * (wall.hx + 0.6)),
+    peeking: false, t: rand(2, 3.5),
+  };
+}
+function coverMove(b, dt) {
+  const c = b.cover, p = b.g.position;
+  const target = c.peeking ? c.peek : c.hide;
+  const dx = target.x - p.x, dz = target.z - p.z, d = Math.hypot(dx, dz);
+  if (d > 0.05) { const s = Math.min(d, b.def.speed * 1.4 * dt); p.x += dx / d * s; p.z += dz / d * s; b.walk = b.def.speed; }
+  else { c.t -= dt; if (c.t <= 0) { c.peeking = !c.peeking; c.t = c.peeking ? rand(1.5, 2.5) : rand(2, 4); } }
+}
+
+// Some bots break out of a real wall on the player's side.
+function wallBurst(type) {
+  const ws = ROOM.walls.filter(w => w.hx > 0.4 && Math.hypot(w.c.x - EYE.x, w.c.z - EYE.z) < 12);
+  if (!ws.length) return null;
+  const w = ws[Math.floor(Math.random() * ws.length)];
+  const side = Math.sign(w.n.dot(tmp.subVectors(EYE, w.c))) || 1;
+  const u = rand(-0.7, 0.7) * w.hx;
+  const onWall = w.c.clone().addScaledVector(w.ax, u);
+  const pos = new V(onWall.x + w.n.x * side * 0.35, 0, onWall.z + w.n.z * side * 0.35);
+  if (Math.hypot(pos.x - EYE.x, pos.z - EYE.z) < 1.5) return null;
+  const size = BOTS[type].size;
+  const at = new V(onWall.x, Math.min(size * 0.55, w.c.y + w.hz), onWall.z).addScaledVector(w.n, side * 0.01);
+  crack(at, w, Math.max(0.5, size * 0.8));
+  spark(at, size, at.distanceTo(EYE));
+  audio.play('crack');
+  if (S.fx === 'full') G.shake = Math.max(G.shake, 0.3);
+  return makeBot(type, pos, G.nextId++);
+}
+function crack(at, w, R) {
+  const pts = [];
+  for (let i = 0; i < 11; i++) {
+    let a = i / 11 * Math.PI * 2 + rand(-0.2, 0.2), r0 = 0;
+    let px = 0, py = 0;
+    while (r0 < R) {
+      const r1 = Math.min(R, r0 + rand(0.08, 0.2) * R);
+      a += rand(-0.5, 0.5);
+      const nx = Math.cos(a) * r1, ny = Math.sin(a) * r1;
+      pts.push(at.clone().addScaledVector(w.ax, px).addScaledVector(w.az, py), at.clone().addScaledVector(w.ax, nx).addScaledVector(w.az, ny));
+      px = nx; py = ny; r0 = r1;
+    }
+  }
+  const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: beamColor, transparent: true, blending: THREE.AdditiveBlending, depthTest: false }));
+  l.renderOrder = 6;
+  scene.add(l);
+  ROOM.cracks.push({ l, life: 1.5 });
 }
 
 // ---------- PvP: 2-3 players, every player for themselves ----------
@@ -1050,7 +1291,7 @@ export async function startGame(mode, link, pv) {
     active: true, mode, link: link || null, paused: false, over: false,
     wave: 0, shield: 100, runPts: 0, runHits: 0, runShots: 0, runKills: 0,
     queue: [], spawnT: 0, interT: 1.6, waveState: mode === 'guest' || mode === 'pvp' ? 'idle' : 'inter', nextId: 1,
-    firing: false, nextShot: 0, time: 0, shake: 0, needCal: true, dragYaw: 0, dragPitch: 0, snapT: 0, hudT: 0,
+    firing: false, nextShot: 0, time: 0, shake: 0, gyro: false, needCal: true, dragYaw: 0, dragPitch: 0, snapT: 0, hudT: 0,
   });
   G.egg = { state: 'off', t: 0, taps: [], target: null, re: 0 };
   $('xhairZone').classList.remove('egg-on', 'egg-cool'); $('eggTimer').textContent = ''; $('lockBox').hidden = true;
@@ -1075,6 +1316,12 @@ export async function startGame(mode, link, pv) {
   }
   updateHud();
   announce(pvp ? 'PVP MATCH · 5 MINUTES' : mode === 'solo' ? 'HUNT STARTED' : 'CO-OP HUNT', null, 1300);
+  if (!pvp && arSupported()) {
+    const st = await arStart();
+    if (!G.active) { arStop(); return; }
+    if (st === 'ok') { enterRoom(); return; }
+    announce(st === 'install' ? 'INSTALLING AR SUPPORT · ROOM MAPPING NEXT HUNT' : 'ROOM MAPPING NOT AVAILABLE', null, 2600);
+  }
   await startCamera();
   if (!G.active) return;
   if (G.stream) {
@@ -1088,6 +1335,7 @@ export function stopGame() {
   G.active = false; G.firing = false;
   $('hFire').classList.remove('held');
   removeEventListener('deviceorientation', onOrient);
+  leaveRoom();
   stopPeople();
   stopCamera();
   clearWorld();
@@ -1130,4 +1378,10 @@ export const debug = {
   eggTap,
   gameOver,
   PV,
+  ROOM,
+  rayWall,
+  place: (type, x, y, z) => makeBot(type, new V(x, y, z), G.nextId++),
+  wallBurst,
+  takeCover,
+  clearShot,
 };

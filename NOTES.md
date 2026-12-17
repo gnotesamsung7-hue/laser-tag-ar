@@ -31,6 +31,16 @@ Source of truth for decisions. Update on every change.
 - PvP hits are stored with `bot: 'player'`, `mode: 'pvp'`, `color`. Progress: `pvpTags`, `pvpOuts`, `pvpWins`, `pvpMatches`.
 - Nothing from the camera is stored or sent; only boxes live in memory for the current frame.
 
+## Room mapping with ARCore (v1.2.0)
+- Native: `ArLayer.java` (ARCore session, plane finding horizontal + vertical, camera drawn by `BackgroundRenderer.java` on a GLSurfaceView behind the transparent WebView) + ML Kit face detection (bundled model, offline) on the ARCore CPU image at 4 Hz.
+- Bridge: `PSAndroid.arStatus()` → supported/unsupported/unknown; `PSAndroid.arStart()` → answer comes back as `PS_AR.status('ok'|'install'|'denied'|'error')`; `PSAndroid.arStop()`. The app calls `PS_AR.frame({tr, v, p, pl})` at ~30 Hz (planes every 0.5 s) and `PS_AR.faces([[x,y,w,h]])` (screen 0..1).
+- Web side: `js/ar.js` (bridge) + "room mapping" block in `js/game.js`. Camera = inverse ARCore view matrix + ARCore projection. Game floor stays y = 0: everything is shifted by the lowest big floor plane at least 0.6 m below the phone (`ROOM.ground`); before that, phone height is assumed 1.45 m. Waves wait for the floor (max 8 s).
+- Walls: invisible depth-only meshes hide bots behind them; ray-vs-rectangle `rayWall()` stops player shots, enemy shots and enemy line of sight. Colossus draws with depthTest off and ignores walls.
+- Cover: 60% of troopers/brutes near a wall hide 0.8 m behind it and step past its edge to shoot. Wall bursts: 35% of hounds/troopers spawn out of a nearby wall with a crack effect.
+- PvP never starts ARCore. Co-op: each phone maps its own room; the host's walls decide hiding and spawns.
+- Manifest: ARCore "optional" + `android.hardware.camera.ar` not required, so every phone can install.
+- CI: a `check` job builds a debug APK on every push without secrets and turns compiler errors into annotations (readable via the public GitHub API).
+
 ## Secret easter egg (not in the user guide)
 - Triple-tap the crosshair within 0.9 s → **Hunter mode** for 20 s: three red dots (triangle) around the crosshair, red lock box on the nearest on-screen target (incoming shots first), auto fire at max(weapon rate, 3/s). Then 40 s recharge. Count shows in the Hit Log only after it's found. Hits made in hunter mode are stored with `auto: true`.
 
@@ -45,6 +55,10 @@ Source of truth for decisions. Update on every change.
 - With made-up detections: solo shots are blocked on a FRIENDLY person and work again when clear.
 - Three browser tabs: host paired P2 and P3 by QR, lobby colors synced, match started on all three, tags lowered health on every phone, Titan Breaker tagged out the host, respawn to 100 after 5 s, timer end showed the ranking everywhere, PvP hits saved in the Hit Log.
 
+## Tested in the sandbox (v1.2.0)
+- With a stand-in for the app sending a made-up room (floor 1.4 m down, wall 3.5 m ahead): floor locked, wall found, shots blocked behind the wall and landing in front of it, Colossus hit through the wall, wall burst + crack, cover spot behind the wall, enemy line of sight blocked, faces from the app block fire, leaving the hunt turns mapping off, phones without ARCore use the old camera mode.
+
 ## Not tested yet
+- Anything native on a real phone: ARCore camera drawing, tracking, plane quality, ML Kit face boxes lining up with faces, install prompt. Only the build itself is checked by GitHub Actions.
 - Spotting real people (no photos of real people were used), shirt colors under real light, detection speed on a phone, and a possible short stall when detection first starts.
 - Real phone, gyro feel, real camera FOV match, two-phone Wi-Fi/hotspot play, mic recording on device, the APK build (until Actions is green).

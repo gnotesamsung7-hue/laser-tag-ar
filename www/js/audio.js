@@ -102,6 +102,10 @@ class Engine {
       case 'giant': this.osc('sawtooth', 55, 46, 1.6, 0.22, 0, ['lowpass', 380]); this.osc('sawtooth', 82, 70, 1.6, 0.13, 0.05, ['lowpass', 500]); break;
       case 'unlock': [523, 659, 784, 1046].forEach((f, i) => this.osc('sine', f, f, 0.16, 0.12, i * 0.08)); break;
       case 'over': this.osc('sawtooth', 440, 110, 0.9, 0.14, 0, ['lowpass', 1400]); break;
+      case 'crack':
+        this.noise(0.35, 0.3, 'bandpass', 3000, 400); this.osc('sine', 90, 35, 0.4, 0.35);
+        [0, 0.05, 0.11].forEach(t => this.noise(0.03, 0.25, 'highpass', 5000, 3000, t));
+        break;
       case 'egg':
         [0, 0.09, 0.18].forEach(t => { this.noise(0.025, 0.3, 'highpass', 3000, 2500, t); this.osc('triangle', 2600, 1700, 0.025, 0.09, t); });
         this.noise(0.6, 0.12, 'lowpass', 320, 90, 0.28);
