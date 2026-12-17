@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#07060C">
+<title>Predator Scope</title>
+<link rel="icon" href="data:,">
+<script>
+// Set theme, neon hue and FX level before first paint so nothing flashes.
+(function () {
+  var s = {};
+  try { s = JSON.parse(localStorage.getItem('ps.settings')) || {}; } catch (e) {}
+  var dark = s.theme ? s.theme === 'dark' : !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var d = document.documentElement;
+  d.dataset.theme = dark ? 'dark' : 'light';
+  d.dataset.fx = s.fx || (reduce ? 'lite' : 'full');
+  d.style.setProperty('--hue', s.hue != null ? s.hue : 22);
+  d.style.setProperty('--glow', s.glow != null ? s.glow : 0.7);
+})();
+</script>
+<style>
+@font-face { font-family: Orbitron; src: url(fonts/orbitron-latin-500-normal.woff2) format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: Orbitron; src: url(fonts/orbitron-latin-700-normal.woff2) format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: Orbitron; src: url(fonts/orbitron-latin-900-normal.woff2) format('woff2'); font-weight: 900; font-display: swap; }
+@font-face { font-family: Rajdhani; src: url(fonts/rajdhani-latin-500-normal.woff2) format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: Rajdhani; src: url(fonts/rajdhani-latin-600-normal.woff2) format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: Rajdhani; src: url(fonts/rajdhani-latin-700-normal.woff2) format('woff2'); font-weight: 700; font-display: swap; }
+
+/* Palette 60/30/10: background / surface / neon accent. Accent, ink and on-accent are set by JS from the hue. */
+:root {
+  --hue: 22; --glow: .7;
+  --bg: #F2F0F7; --surface: #FFFFFF; --surface2: #E8E5F1; --text: #16131F; --muted: #575070; --line: rgba(22,16,40,.16);
+  --accent: hsl(var(--hue) 100% 52%); --ink: hsl(var(--hue) 85% 32%); --on-accent: #0B0910; --enemy: #00A8E8;
+  --ok: #12804A; --warn: #8A5A00; --err: #C21A37;
+  --sky1: #FBFAFE; --sky2: #E4E0F0; --panel: rgba(255,255,255,.86); --hud: rgba(255,255,255,.78); --shadow: 0 8px 24px rgba(30,20,60,.12);
+  --f-display: Orbitron, 'Segoe UI', sans-serif; --f-body: Rajdhani, 'Segoe UI', sans-serif;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+}
+[data-theme=dark] {
+  --bg: #07060C; --surface: #13111C; --surface2: #1D1A2A; --text: #F3F0FF; --muted: #A9A2C3; --line: rgba(255,255,255,.13);
+  --ink: hsl(var(--hue) 100% 68%); --ok: #2BD67B; --warn: #FFC23D; --err: #FF4D6A;
+  --sky1: #07060C; --sky2: #140F22; --panel: rgba(19,17,28,.86); --hud: rgba(8,7,14,.62); --shadow: 0 8px 28px rgba(0,0,0,.5);
+}
+[data-fx=off] { --glow: 0 !important; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: linear-gradient(180deg, var(--sky1) 0%, var(--sky2) 52%, var(--bg) 100%);
+  color: var(--text); font: 600 17px/1.35 var(--f-body);
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+[data-fx=off] body { background: var(--bg); }
+body.ingame { background: #05040A; }
+button { font: inherit; color: inherit; cursor: pointer; }
+input { font: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; display: block; }
+#cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; display: none; }
+body.ingame.camon #cam { display: block; }
+
+.screen { position: fixed; inset: 0; z-index: 2; display: none; flex-direction: column; overflow-y: auto; overflow-x: hidden;
+  padding: calc(16px + var(--safe-t)) 16px calc(16px + var(--safe-b)); }
+.screen.on { display: flex; }
+.wrap { width: 100%; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---------- type ---------- */
+h1, h2, h3 { font-family: var(--f-display); margin: 0; letter-spacing: .06em; }
+h2 { font-size: 20px; font-weight: 700; }
+h3 { font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .14em; }
+.muted { color: var(--muted); }
+.ink { color: var(--ink); }
+.glow { text-shadow: 0 0 calc(var(--glow) * 14px) color-mix(in srgb, var(--accent) 70%, transparent); }
+
+/* ---------- controls ---------- */
+.btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 48px; padding: 14px 16px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); box-shadow: var(--shadow);
+  font: 700 15px/1.1 var(--f-display); letter-spacing: .08em; text-align: center; transition: transform .08s, box-shadow .2s; }
+.btn small { font: 600 14px/1.1 var(--f-body); color: var(--muted); letter-spacing: .03em; }
+.btn:active { transform: scale(.97); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent;
+  box-shadow: 0 0 calc(var(--glow) * 30px) color-mix(in srgb, var(--accent) 55%, transparent), var(--shadow); }
+.btn.primary small { color: inherit; opacity: .85; }
+.btn.big { min-height: 72px; font-size: 19px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.ghost { background: transparent; box-shadow: none; }
+.iconbtn { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); display: grid; place-items: center;
+  font: 700 18px var(--f-display); box-shadow: var(--shadow); }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > .btn { flex: 1; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: var(--shadow); }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface2); }
+.seg button { flex: 1; min-height: 44px; border: 0; background: transparent; font: 700 13px var(--f-display); letter-spacing: .06em; }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+input[type=range] { width: 100%; height: 32px; accent-color: var(--accent); }
+.switch { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; }
+.switch input { width: 24px; height: 24px; accent-color: var(--accent); }
+
+.top { display: flex; align-items: center; gap: 8px; }
+.top h2 { flex: 1; }
+.pts { font: 700 15px var(--f-display); letter-spacing: .06em; padding: 8px 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); }
+.pts b { color: var(--ink); }
+
+/* ---------- title ---------- */
+#s-title .wrap { min-height: 100%; }
+.titleblock { text-align: center; margin-top: 8px; }
+.logo { font-size: clamp(34px, 11vw, 54px); font-weight: 900; line-height: .95; }
+.logo span { display: block; color: var(--ink); font-size: .62em; letter-spacing: .34em; margin-top: 8px;
+  text-shadow: 0 0 calc(var(--glow) * 18px) color-mix(in srgb, var(--accent) 80%, transparent); }
+.ver { margin-top: 8px; font: 700 13px var(--f-display); color: var(--muted); letter-spacing: .14em; }
+#holoZone { flex: 1; min-height: 170px; touch-action: none; position: relative; cursor: grab; }
+.holoCaption { position: absolute; bottom: 0; left: 0; right: 0; text-align: center; font: 700 11px var(--f-display); letter-spacing: .18em; color: var(--muted); }
+[data-fx=off] #holoZone { min-height: 24px; flex: 0 0 24px; }
+[data-fx=off] .holoCaption { display: none; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tile { min-height: 80px; padding: 8px; font-size: 11px; }
+.tile svg { width: 26px; height: 26px; stroke: var(--ink); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- lists ---------- */
+.weapon { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; }
+.wicon { width: 56px; height: 56px; border-radius: 12px; background: var(--surface2); display: grid; place-items: center; overflow: hidden; }
+.wicon img { width: 100%; height: 100%; object-fit: cover; }
+.wicon svg { width: 40px; height: 40px; stroke: var(--ink); fill: none; stroke-width: 2.2; stroke-linecap: round; }
+.weapon h4 { margin: 0; font: 700 15px var(--f-display); letter-spacing: .05em; }
+.weapon p { margin: 2px 0 8px; color: var(--muted); font-size: 15px; }
+.stat { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.bar { height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.weapon .btn { grid-column: 1 / -1; min-height: 44px; }
+.weapon.equipped { border-color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stats div { background: var(--surface2); border-radius: 12px; padding: 12px 8px; text-align: center; }
+.stats b { display: block; font: 700 20px var(--f-display); color: var(--ink); }
+.stats span { font-size: 13px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { padding: 8px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+th { font: 700 11px var(--f-display); letter-spacing: .1em; color: var(--muted); }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.log { max-height: 320px; overflow-y: auto; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--surface2); font-size: 12px; }
+
+/* ---------- theme screen ---------- */
+.hue { -webkit-appearance: none; appearance: none; height: 28px; border-radius: 14px;
+  background: linear-gradient(90deg, hsl(15 100% 55%), hsl(60 100% 50%), hsl(120 100% 45%), hsl(180 100% 45%), hsl(220 100% 55%), hsl(285 100% 60%)); }
+.hue::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 3px solid #111; }
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.sw { min-height: 48px; border-radius: 12px; border: 2px solid transparent; font: 700 11px var(--f-display); letter-spacing: .06em; color: #0B0910; }
+.sw[aria-pressed=true] { border-color: var(--text); }
+.preview { position: relative; height: 150px; border-radius: 16px; overflow: hidden; background: #0a0812; display: grid; place-items: center; }
+.preview .px { width: 72px; height: 72px; color: var(--accent); filter: drop-shadow(0 0 calc(var(--glow) * 8px) var(--accent)); }
+.preview .enemy { position: absolute; right: 16px; top: 16px; font: 700 11px var(--f-display); color: var(--enemy); letter-spacing: .1em; text-shadow: 0 0 calc(var(--glow) * 10px) var(--enemy); }
+.preview .pv-btn { position: absolute; left: 16px; bottom: 16px; padding: 8px 14px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 700 12px var(--f-display); }
+.xopts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.xopt { height: 64px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface2); color: var(--ink); padding: 8px; }
+.xopt[aria-pressed=true] { border-color: var(--accent); }
+.xopt svg { width: 100%; height: 100%; }
+.xopt .hm, .preview .hm { display: none; }
+
+/* ---------- QR ---------- */
+.qrtile { background: #fff; border-radius: 16px; padding: 12px; width: min(280px, 80vw); margin: 0 auto; }
+.qrtile svg { display: block; width: 100%; height: auto; }
+.mono { font: 500 13px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; color: var(--muted); }
+.scanbox { position: relative; border-radius: 16px; overflow: hidden; background: #000; aspect-ratio: 3 / 4; }
+.scanbox video { width: 100%; height: 100%; object-fit: cover; }
+.scanbox::after { content: ''; position: absolute; inset: 18%; border: 3px solid var(--accent); border-radius: 16px; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); }
+.linkstate { display: flex; align-items: center; gap: 8px; justify-content: center; font: 700 13px var(--f-display); letter-spacing: .08em; color: var(--muted); }
+.linkstate i { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+.linkstate.on { color: var(--ok); }
+.linkstate.on i { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.steps { margin: 0; padding-left: 22px; color: var(--muted); }
+
+/* ---------- studio ---------- */
+.snd { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.snd:last-child { border-bottom: 0; }
+.snd .row { gap: 6px; }
+.snd .iconbtn { width: 44px; height: 44px; font-size: 14px; }
+.snd .rec.on { background: var(--err); color: #fff; }
+
+/* ---------- game HUD ---------- */
+.screen.game { padding: 0; overflow: hidden; touch-action: none; }
+.hud-top { position: absolute; top: calc(12px + var(--safe-t)); left: 12px; right: 12px; display: flex; gap: 8px; align-items: stretch; }
+.hbox { background: var(--hud); border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; min-width: 64px; text-align: center; backdrop-filter: blur(6px); }
+.hbox span { display: block; font: 700 10px var(--f-display); letter-spacing: .14em; color: var(--muted); }
+.hbox b { font: 700 18px var(--f-display); }
+.shield { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.shield .track { height: 10px; border-radius: 5px; background: rgba(127,127,127,.3); overflow: hidden; }
+.shield .track i { display: block; height: 100%; width: 100%; background: var(--accent); transition: width .25s; box-shadow: 0 0 calc(var(--glow) * 10px) var(--accent); }
+.shield .track i.low { background: var(--err); box-shadow: 0 0 10px var(--err); }
+#hPartner { position: absolute; top: calc(76px + var(--safe-t)); left: 50%; transform: translateX(-50%); font: 700 11px var(--f-display); letter-spacing: .12em;
+  color: var(--ok); background: var(--hud); border-radius: 999px; padding: 4px 12px; }
+#xhairZone { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; transform: translate(-50%, -50%); display: grid; place-items: center; touch-action: none; }
+#xhair { width: 68px; height: 68px; color: var(--accent); filter: drop-shadow(0 0 calc(var(--glow) * 6px) var(--accent)) drop-shadow(0 0 2px rgba(0,0,0,.8)); pointer-events: none; }
+#xhair svg { width: 100%; height: 100%; display: block; }
+#xhair .hm { opacity: 0; }
+#xhair.hit .hm { opacity: 1; color: #fff; }
+#xhair.kill .hm { opacity: 1; color: var(--err); }
+#xhair.kill svg { transform: scale(1.15); }
+#eggDots { position: absolute; inset: 0; display: none; pointer-events: none; }
+#eggDots i { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: #FF1414; box-shadow: 0 0 8px #FF1414, 0 0 2px #fff; left: calc(50% - 4.5px); top: calc(50% - 4.5px); }
+#eggDots i:nth-child(1) { transform: translate(0, -44px); }
+#eggDots i:nth-child(2) { transform: translate(38px, 22px); }
+#eggDots i:nth-child(3) { transform: translate(-38px, 22px); }
+.egg-on #eggDots { display: block; animation: spin 3s linear infinite; }
+.egg-on #xhair { color: #FF1414; filter: drop-shadow(0 0 6px #FF1414); }
+#eggTimer { position: absolute; top: 100%; font: 700 12px var(--f-display); color: #FF4A4A; letter-spacing: .12em; text-shadow: 0 1px 2px #000; white-space: nowrap; pointer-events: none; }
+.egg-cool #eggTimer { color: #fff; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#lockBox { position: absolute; left: 0; top: 0; pointer-events: none; border: 2px solid #FF1414; border-radius: 6px; box-shadow: 0 0 10px #FF1414; }
+#lockBox i { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #FF1414; box-shadow: 0 0 6px #FF1414; }
+#lockBox i:nth-child(1) { left: calc(50% - 3.5px); top: 18%; }
+#lockBox i:nth-child(2) { left: 26%; bottom: 22%; }
+#lockBox i:nth-child(3) { right: 26%; bottom: 22%; }
+#indicators, #floaters { position: absolute; inset: 0; pointer-events: none; }
+.ind { position: absolute; left: 0; top: 0; width: 0; height: 0; border-top: 11px solid transparent; border-bottom: 11px solid transparent; border-left: 20px solid var(--enemy);
+  filter: drop-shadow(0 0 calc(var(--glow) * 8px) var(--enemy)) drop-shadow(0 0 2px #000); }
+.ind.boss { border-top-width: 20px; border-bottom-width: 20px; border-left-width: 36px; }
+.floater { position: absolute; transform: translate(-50%, -50%); font: 900 16px var(--f-display); color: #fff; text-shadow: 0 0 8px var(--accent), 0 1px 2px #000; animation: rise .85s ease-out forwards; }
+.floater.big { font-size: 22px; color: var(--accent); text-shadow: 0 0 10px var(--accent), 0 1px 2px #000; }
+@keyframes rise { to { transform: translate(-50%, -160%); opacity: 0; } }
+#alert { position: absolute; left: 16px; right: 16px; top: 26%; text-align: center; font: 900 22px var(--f-display); letter-spacing: .1em; color: #fff;
+  text-shadow: 0 0 14px var(--accent), 0 2px 3px #000; opacity: 0; transition: opacity .25s; pointer-events: none; }
+#alert.show { opacity: 1; }
+#vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,20,40,.65) 100%); }
+#vignette.pulse { animation: hurt .5s ease-out; }
+@keyframes hurt { 0% { opacity: 1; } 100% { opacity: 0; } }
+.hud-bottom { position: absolute; left: 16px; right: 16px; bottom: calc(20px + var(--safe-b)); display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+#hWeapon { min-height: 56px; max-width: 46%; font-size: 13px; background: var(--hud); backdrop-filter: blur(6px); }
+#hRecenter { background: var(--hud); }
+#hFire { width: 112px; height: 112px; border-radius: 50%; border: 3px solid rgba(255,255,255,.65); background: var(--accent); color: var(--on-accent);
+  font: 900 18px var(--f-display); letter-spacing: .1em; box-shadow: 0 0 calc(var(--glow) * 34px) var(--accent), 0 6px 16px rgba(0,0,0,.5); touch-action: none; }
+#hFire.held { transform: scale(.93); box-shadow: 0 0 calc(var(--glow) * 50px + 8px) var(--accent); }
+#hCamNote { position: absolute; left: 50%; top: calc(76px + var(--safe-t)); transform: translateX(-50%); font-size: 14px; background: var(--hud); padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
+
+/* ---------- modals, toast ---------- */
+.modal { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4,3,10,.6); }
+.modal .card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 12px; background: var(--surface); }
+#toast { position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translate(-50%, 160%); visibility: hidden; z-index: 40; max-width: 90vw;
+  background: var(--surface); color: var(--text); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 16px; box-shadow: var(--shadow); transition: transform .25s; text-align: center; }
+#toast.show { transform: translate(-50%, 0); visibility: visible; }
+#toast.err { border-color: var(--err); }
+
+/* ---------- FX pack ---------- */
+#fxLayer { position: fixed; inset: 0; pointer-events: none; z-index: 50; overflow: hidden; }
+.fine, .fine * { cursor: none !important; }
+.fine input[type=text], .fine textarea { cursor: text !important; }
+.reticle { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border: 2px solid var(--accent); border-radius: 50%;
+  box-shadow: 0 0 calc(var(--glow) * 10px) var(--accent); transition: width .15s, height .15s, left .15s, top .15s, border-radius .15s; }
+.reticle::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--accent); }
+.reticle.lock { width: 40px; height: 40px; left: -20px; top: -20px; border-radius: 6px; border-style: dashed; }
+.trail { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.ripple { position: absolute; width: 16px; height: 16px; margin: -8px; border: 2px solid var(--accent); border-radius: 50%; animation: rip .5s ease-out forwards; }
+.ripple.touch { border-radius: 6px; animation: rip2 .5s ease-out forwards; }
+@keyframes rip { to { transform: scale(4); opacity: 0; } }
+@keyframes rip2 { 0% { transform: scale(3); opacity: 0; } 30% { opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+[data-fx=off] .ripple, [data-fx=off] .trail, [data-fx=off] .reticle { display: none; }
+[data-fx=off] .fine, [data-fx=off] .fine * { cursor: auto !important; }
+
+#boot { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; overflow: hidden; }
+#boot.out { opacity: 0; transition: opacity .25s; }
+#bootLogo { font: 900 clamp(28px, 10vw, 48px)/1.05 var(--f-display); letter-spacing: .08em; color: var(--text); text-align: center; }
+#bootLogo div + div { color: var(--ink); font-size: .62em; letter-spacing: .34em; margin-top: 8px; }
+#bootLogo span { display: inline-block; opacity: 0; animation: asm .5s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: calc(var(--i) * 28ms); }
+#boot.quick #bootLogo span { animation-duration: .3s; animation-delay: calc(var(--i) * 10ms); }
+@keyframes asm { from { opacity: 0; transform: translate(calc((var(--i) - 7) * 6px), -18px) scale(1.6); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+#bootLines { width: min(340px, 86vw); min-height: 120px; font: 600 15px var(--f-body); color: var(--muted); }
+#boot.quick #bootLines { display: none; }
+#bootLines div { display: flex; gap: 8px; align-items: baseline; animation: fadein .2s; }
+#bootLines i { flex: 1; border-bottom: 1px dotted var(--line); }
+#bootLines b { color: var(--ink); font-family: var(--f-display); font-size: 12px; }
+@keyframes fadein { from { opacity: 0; } }
+.bootbar { width: min(340px, 86vw); height: 4px; border-radius: 2px; background: var(--surface2); overflow: hidden; }
+.bootbar i { display: block; height: 100%; width: 0; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: fill var(--dur, 2800ms) linear forwards; }
+@keyframes fill { to { width: 100%; } }
+#bootVer { font: 700 12px var(--f-display); color: var(--muted); letter-spacing: .14em; }
+#boot.full::after { content: ''; position: absolute; left: 0; right: 0; height: 30%; top: -30%;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 22%, transparent), transparent); animation: sweep 1.4s ease-in-out .1s 1 forwards; }
+@keyframes sweep { to { top: 100%; } }
+.bootskip { position: absolute; bottom: calc(24px + var(--safe-b)); font-size: 14px; color: var(--muted); }
+
+[data-fx=lite] .egg-on #eggDots { animation: none; }
+@media (prefers-reduced-motion: reduce) { .egg-on #eggDots, #boot.full::after { animation: none; } }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<div id="boot" role="status" aria-label="Starting Predator Scope">
+  <div id="bootLogo">PREDATOR SCOPE</div>
+  <div id="bootLines"></div>
+  <div class="bootbar"><i></i></div>
+  <div id="bootVer"></div>
+  <div class="bootskip">Tap to skip</div>
+</div>
+
+<!-- TITLE -->
+<section class="screen on" id="s-title">
+  <div class="wrap">
+    <div class="top">
+      <div class="pts">◆ <b id="tPts">0</b> PTS</div>
+      <span style="flex:1"></span>
+      <button class="iconbtn themeToggle" aria-label="Switch light or dark theme">☀</button>
+    </div>
+    <div class="titleblock">
+      <h1 class="logo">PREDATOR<span>SCOPE</span></h1>
+      <div class="ver">VERSION <span class="verText"></span></div>
+    </div>
+    <div id="holoZone" aria-label="Hologram of the Colossus. Drag to turn it, pinch to zoom.">
+      <div class="holoCaption">COLOSSUS · 16 M · 5 STORIES</div>
+    </div>
+    <button class="btn primary big" id="btnSolo">SOLO HUNT <small>AR camera · bots appear around you</small></button>
+    <button class="btn big" data-go="coop">CO-OP HUNT <small>Two phones · same Wi-Fi or hotspot</small></button>
+    <div class="tiles">
+      <button class="btn tile" data-go="armory"><svg viewBox="0 0 24 24"><path d="M3 14h11l3-3h4v3l-3 3H9l-2 3H4l1-3"/><path d="M9 14v-3h4"/></svg>ARMORY</button>
+      <button class="btn tile" data-go="hitlog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>HIT LOG</button>
+      <button class="btn tile" data-go="theme"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-2 0-3 2 0 4 0 3-2 3-4a9 9 0 0 0-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="11" cy="7" r="1"/><circle cx="16" cy="8.5" r="1"/></svg>NEON</button>
+      <button class="btn tile" data-go="studio"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>SOUNDS</button>
+      <button class="btn tile" data-go="share"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"/></svg>SHARE</button>
+      <button class="btn tile" data-go="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>SETTINGS</button>
+    </div>
+  </div>
+</section>
+
+<!-- CO-OP -->
+<section class="screen" id="s-coop">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>CO-OP HUNT</h2></div>
+    <div id="coopChoose" class="card" style="display:flex;flex-direction:column;gap:12px">
+      <p style="margin:0">Hunt together on two phones. No internet needed.</p>
+      <ol class="steps"><li>Both phones on the same Wi-Fi, or one phone's hotspot.</li><li>Stand side by side, facing the same way.</li></ol>
+      <button class="btn primary big" id="coopHostBtn">HOST GAME <small>Player 1</small></button>
+      <button class="btn big" id="coopJoinBtn">JOIN GAME <small>Player 2</small></button>
+    </div>
+    <div id="coopHost" class="card" hidden style="display:flex;flex-direction:column;gap:12px">
+      <h3>STEP 1 · SHOW THIS TO PLAYER 2</h3>
+      <div class="qrtile" id="hostQR"><p style="color:#333;text-align:center;margin:40px 0">Making code…</p></div>
+      <h3>STEP 2 · SCAN PLAYER 2'S CODE</h3>
+      <button class="btn primary" id="hostScan">SCAN PLAYER 2'S CODE</button>
+    </div>
+    <div id="coopJoin" class="card" hidden style="display:flex;flex-direction:column;gap:12px">
+      <h3 id="joinStep">STEP 1 · SCAN THE HOST'S CODE</h3>
+      <button class="btn primary" id="joinScan">SCAN HOST'S CODE</button>
+      <div id="joinAnswer" hidden style="display:flex;flex-direction:column;gap:12px">
+        <h3>STEP 2 · SHOW THIS TO THE HOST</h3>
+        <div class="qrtile" id="joinQR"></div>
+      </div>
+    </div>
+    <div id="coopScanner" hidden style="display:flex;flex-direction:column;gap:12px">
+      <div class="scanbox"><video id="scanVideo" playsinline muted></video></div>
+      <p class="muted" style="margin:0;text-align:center">Point the camera at the other phone's code.</p>
+      <button class="btn" id="scanCancel">CANCEL</button>
+    </div>
+    <div id="coopReady" class="card" hidden style="display:flex;flex-direction:column;gap:12px;text-align:center">
+      <h2 class="ink glow">LINKED</h2>
+      <p style="margin:0">Stand side by side. Face the same way.</p>
+      <button class="btn primary big" id="coopStart">START CO-OP HUNT</button>
+      <p class="muted" id="guestWait" style="margin:0">Waiting for the host to start…</p>
+    </div>
+    <div class="linkstate" id="linkState"><i></i><span id="linkText">NOT CONNECTED</span></div>
+  </div>
+</section>
+
+<!-- ARMORY -->
+<section class="screen" id="s-armory">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>ARMORY</h2><div class="pts">◆ <b class="ptsNow">0</b></div></div>
+    <p class="muted" style="margin:0">Earn points by hitting bots. Spend them here to unlock weapons.</p>
+    <div id="armoryList" style="display:flex;flex-direction:column;gap:12px"></div>
+  </div>
+</section>
+
+<!-- HIT LOG -->
+<section class="screen" id="s-hitlog">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>HIT LOG</h2></div>
+    <div class="stats" id="logStats"></div>
+    <div class="card"><h3 style="margin-bottom:8px">BY BOT</h3><table id="logBots"></table></div>
+    <div class="card"><h3 style="margin-bottom:8px">LATEST HITS</h3><div class="log"><table id="logList"></table></div></div>
+    <button class="btn ghost" id="logClear">CLEAR HIT LOG</button>
+  </div>
+</section>
+
+<!-- NEON THEME -->
+<section class="screen" id="s-theme">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>NEON THEME</h2><button class="iconbtn themeToggle" aria-label="Switch light or dark theme">☀</button></div>
+    <div class="preview" aria-label="Preview">
+      <div class="px" id="pvX"></div>
+      <div class="enemy">ENEMY GLOW</div>
+      <div class="pv-btn">FIRE</div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <h3>NEON COLOR · ORANGE TO PURPLE</h3>
+      <input type="range" class="hue" id="hueRange" min="15" max="285" step="1" aria-label="Neon color">
+      <div class="swatches" id="swatches"></div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:8px">
+      <h3>GLOW STRENGTH</h3>
+      <input type="range" id="glowRange" min="0" max="1" step="0.05" aria-label="Glow strength">
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <h3>CROSSHAIR</h3>
+      <div class="xopts" id="xopts"></div>
+    </div>
+  </div>
+</section>
+
+<!-- SOUND STUDIO -->
+<section class="screen" id="s-studio">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>SOUND STUDIO</h2></div>
+    <p class="muted" style="margin:0">Record your own voice or sounds. Tap ● to record (up to 3 seconds), ■ to stop, ▶ to play, ↺ to go back to the built-in sound.</p>
+    <div class="card" id="studioList"></div>
+  </div>
+</section>
+
+<!-- SHARE -->
+<section class="screen" id="s-share">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>SHARE</h2></div>
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;text-align:center">
+      <h3>SCAN TO GET PREDATOR SCOPE</h3>
+      <div class="qrtile" id="shareQR"></div>
+      <div class="mono" id="shareUrl"></div>
+      <div class="muted">Always downloads the newest version · v<span class="verText"></span></div>
+    </div>
+    <button class="btn primary" id="shareBtn">SHARE LINK</button>
+    <button class="btn" id="cardBtn">PRINT QR CARD</button>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="screen" id="s-settings">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>SETTINGS</h2></div>
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <h3>THEME</h3>
+      <div class="seg" id="segTheme"><button data-v="light">☀ LIGHT</button><button data-v="dark">☾ DARK</button></div>
+      <h3>EFFECTS</h3>
+      <div class="seg" id="segFx"><button data-v="full">FULL</button><button data-v="lite">LITE</button><button data-v="off">OFF</button></div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:8px">
+      <h3>VOLUME</h3>
+      <input type="range" id="volRange" min="0" max="1" step="0.05" aria-label="Volume">
+      <label class="switch"><span>Mute all sounds</span><input type="checkbox" id="muteChk"></label>
+      <label class="switch"><span>Vibrate on shots and hits</span><input type="checkbox" id="vibeChk"></label>
+    </div>
+    <button class="btn ghost" id="resetBtn">RESET POINTS AND WEAPONS</button>
+    <p class="muted" style="text-align:center;margin:0">Predator Scope v<span class="verText"></span></p>
+  </div>
+</section>
+
+<!-- GAME -->
+<section class="screen game" id="s-game">
+  <div id="indicators"></div>
+  <div id="floaters"></div>
+  <div id="lockBox" hidden><i></i><i></i><i></i></div>
+  <div class="hud-top">
+    <div class="hbox"><span>WAVE</span><b id="hWave">0</b></div>
+    <div class="hbox shield"><span>SHIELD</span><div class="track"><i id="hShield"></i></div></div>
+    <div class="hbox"><span>HITS</span><b id="hHits">0</b></div>
+    <div class="hbox"><span>PTS</span><b id="hPts">0</b></div>
+    <button class="iconbtn" id="hPause" aria-label="Pause">II</button>
+  </div>
+  <div id="hPartner" hidden>● PARTNER LINKED</div>
+  <div id="hCamNote" hidden>No camera · holo arena mode</div>
+  <div id="xhairZone"><div id="xhair"></div><div id="eggDots"><i></i><i></i><i></i></div><div id="eggTimer"></div></div>
+  <div id="alert" role="status"></div>
+  <div id="vignette"></div>
+  <div class="hud-bottom">
+    <button class="btn" id="hWeapon" aria-label="Switch weapon">PULSE PISTOL</button>
+    <button class="iconbtn" id="hRecenter" aria-label="Recenter view">⌖</button>
+    <button id="hFire" aria-label="Fire">FIRE</button>
+  </div>
+  <div class="modal" id="pausePanel" hidden>
+    <div class="card">
+      <h2>PAUSED</h2>
+      <p class="muted" id="pauseCoopNote" style="margin:0">Co-op keeps running while this menu is open.</p>
+      <button class="btn primary" id="pResume">RESUME</button>
+      <button class="btn" id="pRecenter">RECENTER VIEW</button>
+      <button class="btn ghost" id="pQuit">QUIT TO MENU</button>
+    </div>
+  </div>
+  <div class="modal" id="overPanel" hidden>
+    <div class="card">
+      <h2 class="ink glow">HUNT OVER</h2>
+      <div class="stats">
+        <div><b id="ovWave">0</b><span>Wave</span></div>
+        <div><b id="ovKills">0</b><span>Kills</span></div>
+        <div><b id="ovHits">0</b><span>Hits</span></div>
+        <div><b id="ovAcc">0%</b><span>Accuracy</span></div>
+        <div><b id="ovPts">0</b><span>Points</span></div>
+        <div><b id="ovBest">0</b><span>Best wave</span></div>
+      </div>
+      <button class="btn primary" id="ovAgain">HUNT AGAIN</button>
+      <button class="btn" id="ovArmory">ARMORY</button>
+      <button class="btn ghost" id="ovMenu">MENU</button>
+    </div>
+  </div>
+</section>
+
+<div class="modal" id="confirm" hidden>
+  <div class="card">
+    <h2 id="cfTitle"></h2>
+    <p id="cfText" style="margin:0"></p>
+    <div class="row"><button class="btn" id="cfNo">CANCEL</button><button class="btn primary" id="cfOk">YES</button></div>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="fxLayer"></div>
+
+<script src="vendor/jsQR.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

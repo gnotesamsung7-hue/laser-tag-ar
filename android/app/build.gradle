@@ -1,0 +1,60 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The version lives in one place: www/js/config.js
+def wwwDir = new File(rootDir, '../www')
+def m = (new File(wwwDir, 'js/config.js').text =~ /VERSION = '([^']+)'/)
+def appVersion = m.find() ? m.group(1) : '1.0.0'
+def hasKey = System.getenv('KEYSTORE_FILE') != null
+
+android {
+    namespace 'com.gnotesamsung7.predatorscope'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.gnotesamsung7.predatorscope'
+        minSdk 26
+        targetSdk 35
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as Integer)
+        versionName appVersion
+    }
+
+    signingConfigs {
+        release {
+            if (hasKey) {
+                storeFile file(System.getenv('KEYSTORE_FILE'))
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig hasKey ? signingConfigs.release : null
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main { assets.srcDirs += [layout.buildDirectory.dir('genassets').get().asFile] }
+    }
+}
+
+// Copy the game (www/) into the APK as assets/www/.
+def copyWww = tasks.register('copyWww', Copy) {
+    from wwwDir
+    into layout.buildDirectory.dir('genassets/www')
+}
+preBuild.dependsOn copyWww
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
