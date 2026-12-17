@@ -1,10 +1,11 @@
 // The hunt: AR camera view, gyro aiming, crosshair + trigger, bots from 6 cm to 16 m,
-// enemy shots, waves, hit storage, Wi-Fi co-op sync and the hidden hunter mode.
+// enemy shots, waves, hit storage, Wi-Fi co-op sync, 3-player PvP and the hidden hunter mode.
 import { THREE, S, registerView, setView, gridMaterial, accentColor } from './scene.js';
 import { buildBot, makeMats, HIT } from './models.js';
-import { WEAPONS, BOTS, BOT_TYPES, SHOTS } from './config.js';
+import { WEAPONS, BOTS, BOT_TYPES, SHOTS, PVP } from './config.js';
 import { settings, progress, saveProgress, recordHit, flushHits } from './store.js';
 import { audio } from './audio.js';
+import { startPeople, stopPeople, personAt, SHIRTS } from './people.js';
 
 const $ = id => document.getElementById(id);
 const V = THREE.Vector3;
@@ -636,6 +637,16 @@ function announce(text, sound, ms = 1700) {
   if (G.mode === 'host' && G.link) G.link.send({ k: 'a', t: text, s: sound || '' });
 }
 function updateHud() {
+  const p = personAt();
+  const x = $('xhair'), note = $('xhairNote');
+  if (G.mode === 'pvp') {
+    const s = p && p.color && SHIRTS.find(c => c.id === p.color);
+    x.style.color = s && p.color !== (PV.players[PV.me] || {}).color ? s.css : '';
+    note.textContent = '';
+    return pvpHud();
+  }
+  x.style.color = p ? 'var(--ok)' : '';
+  note.textContent = p ? 'FRIENDLY · HOLD FIRE' : '';
   $('hWave').textContent = G.wave;
   $('hPts').textContent = G.runPts;
   $('hHits').textContent = G.runHits;
@@ -667,9 +678,16 @@ function updateIndicators() {
   for (; n < IND.length; n++) IND[n].hidden = true;
 }
 
+let blockT = 0;
+function friendlyBlock() {
+  const now = performance.now();
+  if (now - blockT > 400) { blockT = now; audio.ui('buzz'); vibe(30); }
+  $('xhairNote').textContent = 'FRIENDLY · HOLD FIRE';
+}
+
 // ---------- hidden hunter mode (triple-tap the crosshair) ----------
 function eggTap() {
-  if (!G.active || G.paused || G.over) return;
+  if (!G.active || G.paused || G.over || G.mode === 'pvp') return;
   const now = performance.now(), e = G.egg;
   e.taps = e.taps.filter(t => now - t < 900);
   e.taps.push(now);
@@ -695,6 +713,7 @@ function pickTarget() {
     if (!b.alive) continue;
     centerOf(b, tmp); tmp2.copy(tmp).project(camera);
     if (tmp2.z > 1 || Math.abs(tmp2.x) > 0.95 || Math.abs(tmp2.y) > 0.95) continue;
+    if (personAt((tmp2.x + 1) / 2 * innerWidth, (1 - tmp2.y) / 2 * innerHeight)) continue; // never aim through a real person
     const s = tmp2.x * tmp2.x + tmp2.y * tmp2.y;
     if (s < bs) { bs = s; best = { kind: 'bot', obj: b }; }
   }
@@ -820,9 +839,15 @@ function update(dt) {
 
   if (!G.paused && !G.over) {
     G.time += dt;
-    if (G.mode !== 'guest') { waveUpdate(dt); for (const b of bots) if (b.alive) aiBot(b, dt); }
+    if (G.mode === 'pvp') pvpUpdate(dt);
+    else if (G.mode !== 'guest') { waveUpdate(dt); for (const b of bots) if (b.alive) aiBot(b, dt); }
     updateProjs(dt);
-    if (G.firing && G.time >= G.nextShot) { const w = weapon(); G.nextShot = G.time + 1 / w.rate; fire(w, null); }
+    if (G.firing && G.time >= G.nextShot) {
+      const w = weapon(); G.nextShot = G.time + 1 / w.rate;
+      if (G.mode === 'pvp') pvpFire(w);
+      else if (personAt()) friendlyBlock();
+      else fire(w, null);
+    }
     eggUpdate(dt);
     if (G.mode === 'host' && G.link && G.link.open) { G.snapT -= dt; if (G.snapT <= 0) { G.snapT = 0.1; sendSnap(); } }
   }
@@ -865,15 +890,166 @@ function clearWorld() {
   $('floaters').innerHTML = '';
 }
 
+// ---------- PvP: 2-3 players, every player for themselves ----------
+// The host phone keeps health, tags and the clock. Guests send "I tagged player X" and get the results back.
+const PV = { role: null, me: null, links: [], hostLink: null, players: {}, left: 0, sendT: 0, colorTag: {} };
+const shirtOf = c => SHIRTS.find(s => s.id === c);
+const nameOf = id => { const p = PV.players[id]; const s = p && shirtOf(p.color); return s ? s.name : String(id).toUpperCase(); };
+const rows = () => Object.values(PV.players).map(p => [p.id, p.color, Math.round(p.hp), p.tags, p.outs, p.deaths, Math.round(p.down * 10) / 10, p.gone ? 1 : 0]);
+function applyRows(rs) {
+  for (const [id, color, hp, tags, outs, deaths, down, gone] of rs) {
+    PV.players[id] = Object.assign(PV.players[id] || {}, { id, color, hp, tags, outs, deaths, down, gone: !!gone });
+  }
+}
+function pvpBroadcast(m) { PV.links.forEach(l => l.link.send(m)); }
+
+function pvpStart(pv) {
+  PV.role = pv.role; PV.me = pv.me; PV.left = pv.dur || PVP.duration; PV.sendT = 0;
+  PV.players = {}; PV.colorTag = {};
+  pv.players.forEach(p => {
+    PV.players[p.id] = { id: p.id, color: p.color, hp: 100, tags: 0, outs: 0, deaths: 0, down: 0, gone: false };
+    PV.colorTag[p.color] = p.id.toUpperCase();
+  });
+  PV.links = pv.links || []; PV.hostLink = pv.link || null;
+  if (PV.role === 'host') {
+    PV.links.forEach(l => {
+      l.link.onmsg = m => pvpMsg(m, l.id);
+      if (!l.link.psPvpDown) { l.link.on('down', () => pvpLinkDown(l.link)); l.link.psPvpDown = true; }
+    });
+  } else if (PV.hostLink) {
+    PV.hostLink.onmsg = m => pvpMsg(m, 'p1');
+    if (!PV.hostLink.psPvpDown) { PV.hostLink.on('down', () => pvpLinkDown(PV.hostLink)); PV.hostLink.psPvpDown = true; }
+  }
+}
+function pvpStop() {
+  PV.links.forEach(l => { l.link.onmsg = null; });
+  if (PV.hostLink) PV.hostLink.onmsg = null;
+  PV.role = null;
+}
+function pvpLinkDown(link) {
+  if (!G.active || G.mode !== 'pvp' || G.over) return;
+  if (PV.role === 'guest') { announce('HOST DISCONNECTED', null, 2200); pvpEnd(null); return; }
+  const l = PV.links.find(x => x.link === link);
+  if (!l || !PV.players[l.id]) return;
+  PV.players[l.id].gone = true;
+  announce(`${nameOf(l.id)} LEFT THE MATCH`, null, 2000);
+  if (Object.values(PV.players).filter(p => !p.gone).length < 2) { const r = rows(); pvpBroadcast({ k: 'pend', ps: r }); pvpEnd(r); }
+}
+function pvpMsg(m, fromId) {
+  if (!G.active || G.mode !== 'pvp') return;
+  if (PV.role === 'host' && m.k === 'tag') pvpTag(fromId, m.to, Math.min(100, +m.d || 0), m.w);
+  if (PV.role === 'guest') {
+    if (m.k === 'pst') { applyRows(m.ps); PV.left = m.left; }
+    if (m.k === 'ev') pvpEvent(m);
+    if (m.k === 'pend') pvpEnd(m.ps);
+  }
+}
+function pvpTag(from, to, d, wid) {
+  const A = PV.players[from], B = PV.players[to];
+  if (!A || !B || A === B || A.down > 0 || B.down > 0 || B.gone || PV.left <= 0 || G.over) return;
+  B.hp = Math.max(0, B.hp - d); A.tags++;
+  let out = false;
+  if (B.hp <= 0) { out = true; B.down = PVP.respawn; A.outs++; B.deaths++; }
+  const ev = { k: 'ev', from, to, d, out, w: wid };
+  pvpBroadcast(ev);
+  pvpEvent(ev);
+}
+function pvpEvent(ev) {
+  if (PV.role === 'guest') {
+    const B = PV.players[ev.to];
+    if (B) { B.hp = Math.max(0, B.hp - ev.d); if (ev.out) B.down = PVP.respawn; }
+  }
+  const front = () => camera.localToWorld(new V(0, 0.08, -1));
+  if (ev.from === PV.me) {
+    const pts = 10 + (ev.out ? 50 : 0);
+    award(pts);
+    G.runHits++; progress.hits++; progress.pvpTags++;
+    if (ev.out) { G.runKills++; progress.pvpOuts++; }
+    const target = PV.players[ev.to];
+    recordHit({ t: Date.now(), mode: 'pvp', weapon: ev.w, bot: 'player', color: target ? target.color : '', dmg: ev.d, kill: !!ev.out, dist: 0, pts, auto: false });
+    hitMarker(ev.out);
+    floaterAt(front(), '+' + pts, ev.out);
+    audio.play(ev.out ? 'kill' : 'hit');
+    vibe(ev.out ? 40 : 18);
+    if (ev.out) announce(`${nameOf(ev.to)} TAGGED OUT`, null, 1400);
+  }
+  if (ev.to === PV.me) {
+    hurtFx();
+    announce(ev.out ? `TAGGED OUT BY ${nameOf(ev.from)}` : `HIT BY ${nameOf(ev.from)}`, null, ev.out ? 2000 : 900);
+  }
+}
+function pvpFire(w) {
+  const me = PV.players[PV.me];
+  if (!me || me.down > 0) return;
+  G.runShots++; progress.shots++;
+  audio.play('fire', w.sound); vibe(12);
+  const dir = new V(0, 0, -1).applyQuaternion(camera.quaternion);
+  spawnBeam(camera.localToWorld(new V(0.12, -0.17, -0.35)), camera.position.clone().addScaledVector(dir, 6), w, 'me');
+  const p = personAt();
+  if (!p) return;
+  const front = camera.localToWorld(new V(0, 0.12, -1));
+  if (!p.color) { floaterAt(front, 'COLOR?', false); return; }
+  if (p.color === me.color) return;
+  const to = Object.values(PV.players).find(q => q.color === p.color && !q.gone);
+  if (!to) { floaterAt(front, 'NOT IN MATCH', false); return; }
+  if (PV.role === 'host') pvpTag(PV.me, to.id, w.pvp, w.id);
+  else if (PV.hostLink) PV.hostLink.send({ k: 'tag', to: to.id, d: w.pvp, w: w.id });
+}
+function pvpUpdate(dt) {
+  PV.left = Math.max(0, PV.left - dt);
+  Object.values(PV.players).forEach(p => {
+    if (p.down > 0) { p.down = Math.max(0, p.down - dt); if (p.down === 0 && PV.role === 'host') p.hp = 100; }
+  });
+  if (PV.role !== 'host') return;
+  PV.sendT -= dt;
+  if (PV.sendT <= 0) { PV.sendT = 0.25; pvpBroadcast({ k: 'pst', left: Math.round(PV.left * 10) / 10, ps: rows() }); }
+  if (PV.left <= 0) { const r = rows(); pvpBroadcast({ k: 'pend', ps: r }); pvpEnd(r); }
+}
+function pvpHud() {
+  const me = PV.players[PV.me] || { hp: 0, down: 0 };
+  const sec = Math.ceil(PV.left);
+  $('hWave').textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  $('hPts').textContent = G.runPts;
+  $('hHits').textContent = G.runHits;
+  const f = $('hShield');
+  f.style.width = me.hp + '%';
+  f.classList.toggle('low', me.hp < 30);
+  $('hFire').disabled = me.down > 0;
+  $('eggTimer').textContent = me.down > 0 ? 'BACK IN ' + Math.ceil(me.down) : '';
+  $('pvpBoard').innerHTML = Object.values(PV.players).map(p => {
+    const s = shirtOf(p.color);
+    return `<span class="${p.gone ? 'gone' : ''}${p.id === PV.me ? ' me' : ''}" style="--c:${s ? s.css : '#fff'}"><i></i>${p.id === PV.me ? 'YOU' : s ? s.name : p.id} ${p.outs}</span>`;
+  }).join('');
+}
+function pvpEnd(rs) {
+  if (G.over) return;
+  if (rs) applyRows(rs);
+  G.over = true; G.firing = false;
+  $('hFire').classList.remove('held'); $('hFire').disabled = false;
+  const rank = Object.values(PV.players).sort((a, b) => b.outs - a.outs || b.tags - a.tags || a.deaths - b.deaths);
+  const place = rank.findIndex(p => p.id === PV.me) + 1;
+  if (place === 1) { award(200); progress.pvpWins++; }
+  progress.pvpMatches++; progress.games++;
+  saveProgress(); flushHits();
+  audio.play(place === 1 ? 'unlock' : 'over');
+  $('ovTitle').textContent = place === 1 ? 'YOU WIN · +200' : `MATCH OVER · ${['', '1ST', '2ND', '3RD'][place] || ''} PLACE`;
+  $('ovStats').hidden = true; $('ovBoard').hidden = false;
+  $('ovBoard').innerHTML = '<tr><th>#</th><th>Player</th><th class="n">Tag-outs</th><th class="n">Tags</th><th class="n">Out</th></tr>' +
+    rank.map((p, i) => { const s = shirtOf(p.color); return `<tr><td>${i + 1}</td><td><i class="dot" style="background:${s ? s.css : '#fff'}"></i> ${s ? s.name : p.id}${p.id === PV.me ? ' (you)' : ''}${p.gone ? ' · left' : ''}</td><td class="n">${p.outs}</td><td class="n">${p.tags}</td><td class="n">${p.deaths}</td></tr>`; }).join('');
+  $('pausePanel').hidden = true;
+  $('overPanel').hidden = false;
+  if (onEnd) onEnd({ mode: 'pvp', role: PV.role });
+}
+
 // ---------- public ----------
-export async function startGame(mode, link) {
+export async function startGame(mode, link, pv) {
   init();
   stopCamera();
   clearWorld();
   Object.assign(G, {
     active: true, mode, link: link || null, paused: false, over: false,
     wave: 0, shield: 100, runPts: 0, runHits: 0, runShots: 0, runKills: 0,
-    queue: [], spawnT: 0, interT: 1.6, waveState: mode === 'guest' ? 'idle' : 'inter', nextId: 1,
+    queue: [], spawnT: 0, interT: 1.6, waveState: mode === 'guest' || mode === 'pvp' ? 'idle' : 'inter', nextId: 1,
     firing: false, nextShot: 0, time: 0, shake: 0, needCal: true, dragYaw: 0, dragPitch: 0, snapT: 0, hudT: 0,
   });
   G.egg = { state: 'off', t: 0, taps: [], target: null, re: 0 };
@@ -881,6 +1057,13 @@ export async function startGame(mode, link) {
   $('pausePanel').hidden = true; $('overPanel').hidden = true;
   $('hWeapon').textContent = weapon().name.toUpperCase();
   $('pauseCoopNote').hidden = mode === 'solo';
+  const pvp = mode === 'pvp';
+  $('hWaveL').textContent = pvp ? 'TIME' : 'WAVE';
+  $('hShieldL').textContent = pvp ? 'HEALTH' : 'SHIELD';
+  $('hHitsL').textContent = pvp ? 'TAGS' : 'HITS';
+  $('pvpBoard').hidden = !pvp;
+  $('xhair').style.color = ''; $('xhairNote').textContent = ''; $('hFire').disabled = false;
+  if (pvp) pvpStart(pv);
   applyGameTheme();
   document.body.classList.add('ingame');
   setView(view);
@@ -891,16 +1074,25 @@ export async function startGame(mode, link) {
     if (!link.psDownHooked) { link.on('down', onLinkDown); link.psDownHooked = true; }
   }
   updateHud();
-  announce(mode === 'solo' ? 'HUNT STARTED' : 'CO-OP HUNT', null, 1300);
+  announce(pvp ? 'PVP MATCH · 5 MINUTES' : mode === 'solo' ? 'HUNT STARTED' : 'CO-OP HUNT', null, 1300);
   await startCamera();
+  if (!G.active) return;
+  if (G.stream) {
+    // Spot real people the whole game: friendly markers vs bots, shirt colors in PvP.
+    startPeople(video, { body: pvp, hz: pvp ? 8 : 4 }, pvp ? 'pvp' : 'friendly', PV.colorTag).then(ok => {
+      if (!ok && G.active) announce(pvp ? 'PLAYER DETECTION FAILED ON THIS PHONE' : 'FACE DETECTION OFF ON THIS PHONE', null, 2200);
+    });
+  } else if (pvp) announce('PVP NEEDS THE CAMERA · ALLOW IT IN SETTINGS', null, 3000);
 }
 export function stopGame() {
   G.active = false; G.firing = false;
   $('hFire').classList.remove('held');
   removeEventListener('deviceorientation', onOrient);
+  stopPeople();
   stopCamera();
   clearWorld();
   if (G.link) G.link.onmsg = null;
+  pvpStop();
   document.body.classList.remove('ingame');
   saveProgress(); flushHits();
 }
@@ -912,6 +1104,8 @@ export function pauseGame(on) {
 }
 function gameOver() {
   if (G.over) return;
+  if (G.mode === 'pvp') { pvpEnd(null); return; }
+  $('ovBoard').hidden = true; $('ovStats').hidden = false; $('ovTitle').textContent = 'HUNT OVER';
   G.over = true; G.firing = false;
   $('hFire').classList.remove('held');
   progress.bestWave = Math.max(progress.bestWave, G.wave);
@@ -935,4 +1129,5 @@ export const debug = {
   fireOnce() { fire(weapon(), null); },
   eggTap,
   gameOver,
+  PV,
 };

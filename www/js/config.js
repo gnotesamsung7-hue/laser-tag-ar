@@ -1,5 +1,5 @@
 // Predator Scope — the one place for version, links and game data.
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const APP_NAME = 'Predator Scope';
 export const REPO = 'laser-tag-ar';
 export const OWNER = 'gnotesamsung7-hue';
@@ -10,14 +10,15 @@ export const ART = { weapons: false, bots: false };
 
 // Weapons. dmg = per beam, rate = shots per second while the trigger is held.
 // spread = degrees, pellets = beams per shot, giant = damage multiplier vs Brute and Colossus.
+// pvp = damage per shot to a player in PvP (out of 100 health).
 export const WEAPONS = [
-  { id: 'pulse',   name: 'Pulse Pistol',  cost: 0,     dmg: 1,   rate: 3,   pellets: 1, spread: 0,   pierce: false, splash: false, giant: 1, beam: 0.010, life: 0.12, sound: 'pulse',   info: 'Steady sidearm. Free.' },
-  { id: 'twin',    name: 'Twin Blaster',  cost: 800,   dmg: 1,   rate: 5,   pellets: 2, spread: 0.6, pierce: false, splash: false, giant: 1, beam: 0.009, life: 0.10, sound: 'twin',    info: 'Two beams per shot.' },
-  { id: 'smg',     name: 'Plasma SMG',    cost: 2000,  dmg: 0.8, rate: 10,  pellets: 1, spread: 0.8, pierce: false, splash: false, giant: 1, beam: 0.007, life: 0.06, sound: 'smg',     info: 'Hold for a stream of bolts.' },
-  { id: 'scatter', name: 'Scatter Beam',  cost: 3500,  dmg: 0.7, rate: 1.6, pellets: 6, spread: 3.5, pierce: false, splash: false, giant: 1, beam: 0.008, life: 0.10, sound: 'scatter', info: 'Six beams. Great on tiny Mites.' },
-  { id: 'rail',    name: 'Rail Lance',    cost: 6000,  dmg: 12,  rate: 0.8, pellets: 1, spread: 0,   pierce: true,  splash: false, giant: 1.5, beam: 0.02, life: 0.35, sound: 'rail',    info: 'Goes through every bot in line.' },
-  { id: 'nova',    name: 'Nova Cannon',   cost: 9000,  dmg: 6,   rate: 1,   pellets: 1, spread: 0,   pierce: false, splash: true,  giant: 1.5, beam: 0.03, life: 0.20, sound: 'nova',    info: 'Blast hurts bots near the hit.' },
-  { id: 'titan',   name: 'Titan Breaker', cost: 15000, dmg: 25,  rate: 0.5, pellets: 1, spread: 0,   pierce: true,  splash: false, giant: 3, beam: 0.05, life: 0.45, sound: 'titan',   info: 'Triple damage on giants.' },
+  { id: 'pulse',   name: 'Pulse Pistol',  cost: 0,     dmg: 1,   rate: 3,   pellets: 1, spread: 0,   pierce: false, splash: false, giant: 1, beam: 0.010, life: 0.12, sound: 'pulse', pvp: 10,   info: 'Steady sidearm. Free.' },
+  { id: 'twin',    name: 'Twin Blaster',  cost: 800,   dmg: 1,   rate: 5,   pellets: 2, spread: 0.6, pierce: false, splash: false, giant: 1, beam: 0.009, life: 0.10, sound: 'twin', pvp: 7,    info: 'Two beams per shot.' },
+  { id: 'smg',     name: 'Plasma SMG',    cost: 2000,  dmg: 0.8, rate: 10,  pellets: 1, spread: 0.8, pierce: false, splash: false, giant: 1, beam: 0.007, life: 0.06, sound: 'smg', pvp: 4,     info: 'Hold for a stream of bolts.' },
+  { id: 'scatter', name: 'Scatter Beam',  cost: 3500,  dmg: 0.7, rate: 1.6, pellets: 6, spread: 3.5, pierce: false, splash: false, giant: 1, beam: 0.008, life: 0.10, sound: 'scatter', pvp: 22, info: 'Six beams. Great on tiny Mites.' },
+  { id: 'rail',    name: 'Rail Lance',    cost: 6000,  dmg: 12,  rate: 0.8, pellets: 1, spread: 0,   pierce: true,  splash: false, giant: 1.5, beam: 0.02, life: 0.35, sound: 'rail', pvp: 45,    info: 'Goes through every bot in line.' },
+  { id: 'nova',    name: 'Nova Cannon',   cost: 9000,  dmg: 6,   rate: 1,   pellets: 1, spread: 0,   pierce: false, splash: true,  giant: 1.5, beam: 0.03, life: 0.20, sound: 'nova', pvp: 38,    info: 'Blast hurts bots near the hit.' },
+  { id: 'titan',   name: 'Titan Breaker', cost: 15000, dmg: 25,  rate: 0.5, pellets: 1, spread: 0,   pierce: true,  splash: false, giant: 3, beam: 0.05, life: 0.45, sound: 'titan', pvp: 80,   info: 'Triple damage on giants.' },
 ];
 
 // Bots, from miniscule to a 5-story giant. size = height in meters.
@@ -48,3 +49,6 @@ export const NEON = [
 ];
 
 export const CROSSHAIRS = ['classic', 'ring', 'chevron', 'scope'];
+
+// PvP match length in seconds, and the wait before a tagged-out player is back.
+export const PVP = { duration: 300, respawn: 5, maxPlayers: 3 };

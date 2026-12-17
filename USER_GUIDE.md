@@ -1,15 +1,16 @@
 # Predator Scope – User Guide
 
-Version 1.0.0 · December 2026
+Version 1.1.0 · December 2026
 
 ## What it is
 
-Predator Scope turns your phone into a laser blaster. Robot bots appear in your camera view, all around you. Aim with the crosshair, press **FIRE** and hear the laser. Bots come in every size, from a 6 cm Mite to a Colossus as tall as a 5-story building.
+Predator Scope turns your phone into a laser blaster. Robot bots appear in your camera view, all around you. Aim with the crosshair, press **FIRE** and hear the laser. Bots come in every size, from a 6 cm Mite to a Colossus as tall as a 5-story building. You can also play PvP: tag up to 2 friends in a 5-minute match.
 
 ## What you need
 
 - An Android phone with a camera.
 - For co-op: a second Android phone. Both on the same Wi-Fi, or one phone's hotspot. A hotspot is when one phone shares its own Wi-Fi.
+- For PvP: 2 or 3 Android phones, and a plain shirt for each player in a different color: red, yellow, green or blue.
 - Some room to turn around safely.
 
 ## Getting started
@@ -44,11 +45,15 @@ Tips for the hunt:
 - Tap **⌖** to make the way you face "straight ahead" again.
 - Tap **II** to pause.
 
+### Real people show as FRIENDLY
+
+The camera spots real people around you. They get a green **FRIENDLY** box. If the crosshair is on a person, your shots stop and you see **FRIENDLY · HOLD FIRE**. Move the crosshair off them to shoot bots again.
+
 ## Play with a friend (co-op)
 
 Player 1 hosts. Player 2 joins.
 
-1. Both players tap **CO-OP HUNT**.
+1. Both players tap **CO-OP**.
 2. Player 1 taps **HOST GAME**. A QR code appears.
 3. Player 2 taps **JOIN GAME**, then **SCAN HOST'S CODE**.
 4. Player 2 points the camera at Player 1's QR code. A new QR code appears on Player 2's phone.
@@ -58,6 +63,37 @@ Player 1 hosts. Player 2 joins.
 8. Player 1 taps **START CO-OP HUNT**.
 
 You share one shield and fight the same bots. Each phone keeps its own points.
+
+## Play against friends (PvP)
+
+Two or three players tag each other. Player 1 hosts.
+
+Before you start:
+
+- Put all phones on the same Wi-Fi, or the host phone's hotspot.
+- Each player wears a plain shirt in a different color: red, yellow, green or blue.
+
+Set up the match:
+
+1. Everyone taps **PVP**.
+2. Player 1 taps **HOST MATCH**. A QR code appears.
+3. Player 2 taps **JOIN MATCH**, then **SCAN HOST'S CODE**, and scans it. A new QR code appears on Player 2's phone.
+4. Player 1 taps **SCAN PLAYER 2'S CODE** and scans that code. The **PLAYERS** list now shows P2.
+5. For a third player, Player 1 taps **ADD PLAYER 3**. Repeat steps 3 and 4 with Player 3.
+6. Each player taps their shirt color under **YOUR SHIRT COLOR**. A color someone else took turns faded.
+7. Player 1 taps **START PVP MATCH**.
+
+During the match:
+
+- Point the crosshair at another player's face or chest and press **FIRE**.
+- A box shows the color the camera sees, like **P2 · BLUE**. The crosshair turns that color when you're on target.
+- **HEALTH** is at the top. When it runs out, you are tagged out. You are back in 5 seconds.
+- **TIME** shows how long is left. Tagging out a player earns the most.
+- The row of colored chips shows each player's tag-outs.
+
+When time runs out, everyone sees the ranking. The winner gets 200 bonus points. The host can tap **HUNT AGAIN** for a rematch.
+
+The camera only looks for faces and shirt colors while you play. No photos are saved or sent.
 
 ## Unlock weapons
 
@@ -136,7 +172,11 @@ Open **SETTINGS**.
 - If the QR code won't scan, make the other screen brighter and hold the phones closer.
 - If recording doesn't work, allow the **Microphone** in the app's permissions.
 - If the game feels slow, set **EFFECTS** to **LITE** or **OFF**.
+- If PvP shows **COLOR?** over a player, they need a plainer, brighter shirt or more light.
+- If PvP shows **NOT IN MATCH**, that shirt color isn't in this match. Check everyone picked the right color.
+- If people are not spotted at all, stand in better light and face the camera. The first moments after a match starts can be slower while the phone gets ready.
+- If an orange shirt counts as red, that's expected. Pick red and avoid wearing orange next to a red player.
 
 ## Version
 
-Predator Scope 1.0.0 · December 2026
+Predator Scope 1.1.0 · December 2026

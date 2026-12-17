@@ -23,6 +23,14 @@ Source of truth for decisions. Update on every change.
 - Co-op: WebRTC data channel, no STUN/TURN. SDP squeezed to `PS1|O|ufrag|pwd|fp|ip,port;…` (~100 chars) for QR. Host is authoritative (AI, HP, shield), sends snapshots at 10 Hz; guest sends hits (`h`), shot-downs (`pd`), beam fx. Shared shield; points per phone.
 - Neon theme: hue 15–285 (orange → purple). Accent ink is auto-adjusted for WCAG AA; enemies use the complementary hue.
 
+## People detection + PvP (v1.1.0)
+- `js/people.js` lazy-loads `vendor/human/human.esm.js` (Human 3.3.6, MIT, tfjs WebGL inside) with only `blazeface` (faces) and `centernet` (objects → "person") models in `vendor/human/models/` (~6.7 MB total). No network use.
+- Solo/co-op: faces only, 4 Hz. Real people → green FRIENDLY box; trigger is blocked while the crosshair is on one; hunter mode skips bots behind a person.
+- PvP: faces + person boxes, 8 Hz. Hit area = face ×1.3 plus top 60% of the body box. Shirt color = 24×24 sample under the face (or chest of the body box), hue vote among red 0°, yellow 52°, green 125°, blue 215° (±28°, needs 18% of pixels, saturation ≥ 0.35). Orange reads as red.
+- PvP net: host keeps one `Link` per guest (QR pairing per guest, max 3 players). Host is authoritative: health 100, `pvp` damage per weapon (config.js), tag-out → back in 5 s, 5-minute clock, state broadcast at 4 Hz (`pst`), events (`ev`), end (`pend`). Guests send `tag {to,d,w}`. Most tag-outs wins (+200 points).
+- PvP hits are stored with `bot: 'player'`, `mode: 'pvp'`, `color`. Progress: `pvpTags`, `pvpOuts`, `pvpWins`, `pvpMatches`.
+- Nothing from the camera is stored or sent; only boxes live in memory for the current frame.
+
 ## Secret easter egg (not in the user guide)
 - Triple-tap the crosshair within 0.9 s → **Hunter mode** for 20 s: three red dots (triangle) around the crosshair, red lock box on the nearest on-screen target (incoming shots first), auto fire at max(weapon rate, 3/s). Then 40 s recharge. Count shows in the Hit Log only after it's found. Hits made in hunter mode are stored with `auto: true`.
 
@@ -31,5 +39,12 @@ Source of truth for decisions. Update on every change.
 - Hits stored in IndexedDB; easter egg locks and auto-fires; two-tab co-op links via the QR codes and syncs bots, hits and kills.
 - QR codes decode to the latest-release URL. Grid loop: frames one loop apart differ by 0.016 (no seam).
 
+## Tested in the sandbox (v1.1.0)
+- Human loads offline from the bundle and runs detection on camera frames with no errors (software GPU only, so ~3.6 s per frame there).
+- Shirt color classifier on test colors: red, yellow, green, blue correct; gray/white → none; orange → red.
+- With made-up detections: solo shots are blocked on a FRIENDLY person and work again when clear.
+- Three browser tabs: host paired P2 and P3 by QR, lobby colors synced, match started on all three, tags lowered health on every phone, Titan Breaker tagged out the host, respawn to 100 after 5 s, timer end showed the ranking everywhere, PvP hits saved in the Hit Log.
+
 ## Not tested yet
+- Spotting real people (no photos of real people were used), shirt colors under real light, detection speed on a phone, and a possible short stall when detection first starts.
 - Real phone, gyro feel, real camera FOV match, two-phone Wi-Fi/hotspot play, mic recording on device, the APK build (until Actions is green).

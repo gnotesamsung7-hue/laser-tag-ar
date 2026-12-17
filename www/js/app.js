@@ -1,5 +1,5 @@
-// Predator Scope: screens, settings, armory, hit log, neon theme, sound studio, share and co-op pairing.
-import { VERSION, APK_URL, WEAPONS, BOTS, BOT_TYPES, NEON, CROSSHAIRS, ART } from './config.js';
+// Predator Scope: screens, settings, armory, hit log, neon theme, sound studio, share, co-op pairing and the PvP lobby.
+import { VERSION, APK_URL, WEAPONS, BOTS, BOT_TYPES, NEON, CROSSHAIRS, ART, PVP } from './config.js';
 import { settings, saveSettings, progress, saveProgress, resetProgress, hitCount, recentHits, clearHits } from './store.js';
 import { audio, EVENTS, recordClip } from './audio.js';
 import { S, initRenderer, createMenuView, setView } from './scene.js';
@@ -7,6 +7,7 @@ import { startGame, stopGame, pauseGame, recenter, setOnEnd, crosshairSVG, debug
 import { Link } from './net.js';
 import { qrInto, Scanner } from './qr.js';
 import { runBoot, initCursor, toast, confirmBox } from './fx.js';
+import { SHIRTS, injectPeople, classify, people } from './people.js';
 
 const $ = id => document.getElementById(id);
 const $$ = sel => [...document.querySelectorAll(sel)];
@@ -69,13 +70,14 @@ function show(id, push = true) {
   if (id === current) return;
   if (current === 'game') stopGame();
   if (current === 'coop' && id !== 'game') leaveCoop();
+  if (current === 'pvp' && id !== 'game') { pvpScanner.stop(); pvpScanCb = null; if (!pvp.inMatch) leavePvp(); }
   $$('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + id));
   if (push) stack.push(id);
   current = id;
   audio.ui('whoosh');
   if (id !== 'game') setView(S.fx === 'off' ? null : menu);
   requestAnimationFrame(() => menu && menu.setRect(holoRect()));
-  ({ title: renderTitle, armory: renderArmory, hitlog: renderLog, theme: renderTheme, studio: renderStudio, share: renderShare, settings: renderSettings, coop: renderCoop }[id] || (() => {}))();
+  ({ title: renderTitle, armory: renderArmory, hitlog: renderLog, theme: renderTheme, studio: renderStudio, share: renderShare, settings: renderSettings, coop: renderCoop, pvp: renderPvp }[id] || (() => {}))();
 }
 function back() {
   if (!$('confirm').hidden) { $('cfNo').click(); return true; }
@@ -84,10 +86,11 @@ function back() {
     pauseGame($('pausePanel').hidden); return true;
   }
   if (current === 'coop' && !$('coopScanner').hidden) { $('scanCancel').click(); return true; }
+  if (current === 'pvp' && !$('pvpScanner').hidden) { $('pvpScanCancel').click(); return true; }
   if (stack.length > 1) { stack.pop(); show(stack[stack.length - 1], false); return true; }
   return false;
 }
-function goMenu() { stack.length = 1; show('title', false); }
+function goMenu() { stack.length = 1; show('title', false); if (pvp.role) { pvp.inMatch = false; leavePvp(); } }
 window.PS_back = () => back();
 
 // ---------- title ----------
@@ -138,6 +141,7 @@ async function renderLog() {
   const acc = progress.shots ? Math.round(progress.hits / progress.shots * 100) : 0;
   const stats = [[total.toLocaleString(), 'Hits saved'], [progress.kills.toLocaleString(), 'Kills'], [acc + '%', 'Accuracy'],
     [progress.lifetime.toLocaleString(), 'Points earned'], [progress.bestWave, 'Best wave'], [progress.games, 'Hunts']];
+  if (progress.pvpMatches) stats.push([progress.pvpTags, 'Player tags'], [progress.pvpOuts, 'Tag-outs'], [progress.pvpWins, 'PvP wins']);
   if (progress.eggCount) stats.push([progress.eggCount, 'Hunter mode']);
   $('logStats').innerHTML = stats.map(s => `<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join('');
   $('logBots').innerHTML = '<tr><th>Bot</th><th>Size</th><th class="n">Hits</th><th class="n">Kills</th></tr>' +
@@ -147,7 +151,7 @@ async function renderLog() {
   $('logList').innerHTML = list.length
     ? '<tr><th>Time</th><th>Bot</th><th>Weapon</th><th class="n">Pts</th></tr>' + list.map(h => {
       const d = new Date(h.t);
-      return `<tr><td class="muted">${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</td><td>${BOTS[h.bot] ? BOTS[h.bot].name : h.bot}${h.kill ? ' <span class="chip">KILL</span>' : ''}</td><td>${wn[h.weapon] || h.weapon}${h.mode !== 'solo' ? ' <span class="chip">CO-OP</span>' : ''}</td><td class="n">+${h.pts}</td></tr>`;
+      return `<tr><td class="muted">${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</td><td>${h.bot === 'player' ? `Player${h.color ? ' (' + h.color + ')' : ''}` : BOTS[h.bot] ? BOTS[h.bot].name : h.bot}${h.kill ? ` <span class="chip">${h.bot === 'player' ? 'TAG-OUT' : 'KILL'}</span>` : ''}</td><td>${wn[h.weapon] || h.weapon}${h.mode === 'pvp' ? ' <span class="chip">PVP</span>' : h.mode !== 'solo' ? ' <span class="chip">CO-OP</span>' : ''}</td><td class="n">+${h.pts}</td></tr>`;
     }).join('')
     : '<tr><td class="muted">No hits yet. Go hunt!</td></tr>';
 }
@@ -306,6 +310,147 @@ link.on('msg', m => {
 });
 $('coopStart').addEventListener('click', () => { link.send({ k: 'start' }); show('game'); startGame('host', link); });
 
+// ---------- PvP lobby (host + up to 2 guests, each paired by QR) ----------
+const pvp = { role: null, me: null, players: [], hostLink: null, pending: null, inMatch: false };
+const pvpScanner = new Scanner($('pvpScanVideo'));
+let pvpScanCb = null, pvpScanReturn = null;
+const PV_PARTS = ['pvpChoose', 'pvpHost', 'pvpJoin', 'pvpScanner', 'pvpLobby'];
+function pvpPart(id) { PV_PARTS.forEach(p => { $(p).hidden = p !== id; }); }
+function lobbyList() { return pvp.players.map(p => ({ id: p.id, color: p.color })); }
+
+function renderPvp() {
+  if (pvp.role && (pvp.players.length > 1 || pvp.role === 'guest' && pvp.hostLink && pvp.hostLink.open)) { pvpPart('pvpLobby'); renderLobby(); }
+  else pvpPart('pvpChoose');
+}
+function renderLobby() {
+  const shirt = id => SHIRTS.find(c => c.id === id);
+  $('pvpPlayers').innerHTML = pvp.players.map(p => {
+    const s = shirt(p.color);
+    return `<div class="pl"><i class="dot" style="background:${s ? s.css : 'transparent'};border:1px solid var(--line)"></i><b>${p.id.toUpperCase()}${p.id === pvp.me ? ' · YOU' : ''}${p.id === 'p1' ? ' · HOST' : ''}</b><span class="muted">${s ? s.name : 'picking…'}</span></div>`;
+  }).join('') || '<p class="muted" style="margin:0">Connecting…</p>';
+  const mine = (pvp.players.find(p => p.id === pvp.me) || {}).color;
+  $('pvpColors').innerHTML = SHIRTS.map(c => {
+    const taken = pvp.players.some(p => p.color === c.id && p.id !== pvp.me);
+    return `<button class="sw" data-c="${c.id}" aria-pressed="${mine === c.id}" ${taken ? 'disabled' : ''} style="background:${c.css}">${c.name}</button>`;
+  }).join('');
+  const host = pvp.role === 'host';
+  $('pvpAdd').hidden = !host || pvp.players.length >= PVP.maxPlayers;
+  $('pvpStart').hidden = !host;
+  $('pvpStart').disabled = !(pvp.players.length >= 2 && pvp.players.every(p => p.color));
+  $('pvpWait').textContent = host ? 'Everyone picks a different color, then start.' : 'Pick your color. The host starts the match.';
+}
+function broadcastLobby() {
+  pvp.players.forEach(p => { if (p.link) p.link.send({ k: 'lobby', you: p.id, ps: lobbyList() }); });
+  if (current === 'pvp') renderLobby();
+}
+function setColor(id, c) {
+  if (!SHIRTS.some(s => s.id === c) || pvp.players.some(p => p.color === c && p.id !== id)) { broadcastLobby(); return; }
+  const p = pvp.players.find(x => x.id === id);
+  if (p) { p.color = c; broadcastLobby(); }
+}
+function leavePvp() {
+  pvp.players.forEach(p => { if (p.link) p.link.close(); });
+  if (pvp.pending) pvp.pending.close();
+  if (pvp.hostLink) pvp.hostLink.close();
+  Object.assign(pvp, { role: null, me: null, players: [], hostLink: null, pending: null, inMatch: false });
+}
+
+function pvpOpenScanner(cb, returnTo) {
+  pvpScanCb = cb; pvpScanReturn = returnTo;
+  pvpPart('pvpScanner');
+  pvpScanner.start(text => pvpHandleScan(text)).catch(() => { toast('Camera is blocked. Allow it in phone settings.', 'err'); pvpPart(returnTo); });
+}
+async function pvpHandleScan(text) {
+  if (!pvpScanCb) return;
+  if (!String(text).startsWith('PS1|')) { toast('That is not a Predator Scope code'); return; }
+  const cb = pvpScanCb; pvpScanCb = null;
+  pvpScanner.stop();
+  try { await cb(text); } catch (e) { toast('That code did not work. Try again.', 'err'); pvpPart(pvpScanReturn); }
+}
+$('pvpScanCancel').addEventListener('click', () => { pvpScanner.stop(); pvpScanCb = null; pvpPart(pvpScanReturn || 'pvpChoose'); if (pvpScanReturn === 'pvpLobby') renderLobby(); });
+
+// Host: one QR pairing per guest.
+async function hostSlot() {
+  const n = pvp.players.length + 1, id = 'p' + n;
+  const link = new Link();
+  if (pvp.pending) pvp.pending.close();
+  pvp.pending = link;
+  $('pvpHostStep1').textContent = `STEP 1 · PLAYER ${n} SCANS THIS`;
+  $('pvpHostStep2').textContent = `STEP 2 · SCAN PLAYER ${n}'S CODE`;
+  $('pvpHostScan').textContent = `SCAN PLAYER ${n}'S CODE`;
+  $('pvpHostQR').innerHTML = '<p style="color:#333;text-align:center;margin:40px 0">Making code…</p>';
+  pvpPart('pvpHost');
+  link.on('up', () => {
+    if (pvp.pending === link) pvp.pending = null;
+    pvp.players.push({ id, color: null, link });
+    audio.ui('chime'); toast(`Player ${n} joined`);
+    if (current === 'pvp') pvpPart('pvpLobby');
+    broadcastLobby();
+  });
+  link.on('msg', m => { if (m.k === 'col') setColor(id, m.c); });
+  link.on('down', () => {
+    if (pvp.inMatch) return;
+    const i = pvp.players.findIndex(p => p.link === link);
+    if (i >= 0) { pvp.players.splice(i, 1); toast(`${id.toUpperCase()} left`); broadcastLobby(); }
+  });
+  try { const code = await link.host(); qrInto($('pvpHostQR'), code, 'L'); window.PS.code = code; }
+  catch (e) { toast('Could not host on this phone', 'err'); pvpPart(pvp.players.length > 1 ? 'pvpLobby' : 'pvpChoose'); }
+}
+$('pvpHostBtn').addEventListener('click', () => {
+  leavePvp();
+  Object.assign(pvp, { role: 'host', me: 'p1', players: [{ id: 'p1', color: null, link: null }] });
+  hostSlot();
+});
+$('pvpHostScan').addEventListener('click', () => pvpOpenScanner(async text => {
+  if (!text.startsWith('PS1|A|') || !pvp.pending) throw new Error('need answer');
+  await pvp.pending.accept(text);
+  pvpPart('pvpHost'); toast('Connecting…');
+}, 'pvpHost'));
+$('pvpAdd').addEventListener('click', () => hostSlot());
+
+// Guest: scan the host, show an answer code, then pick a color.
+$('pvpJoinBtn').addEventListener('click', () => {
+  leavePvp();
+  const link = new Link();
+  Object.assign(pvp, { role: 'guest', hostLink: link });
+  link.on('up', () => { audio.ui('chime'); if (current === 'pvp') { pvpPart('pvpLobby'); renderLobby(); } });
+  link.on('msg', m => {
+    if (m.k === 'lobby') { pvp.me = m.you; pvp.players = m.ps; if (current === 'pvp') renderLobby(); }
+    if (m.k === 'pstart') {
+      pvp.me = m.you; pvp.players = m.ps; pvp.inMatch = true;
+      if (current === 'game') { stopGame(); current = 'pvp'; }
+      show('game'); startGame('pvp', null, { role: 'guest', me: m.you, link, players: m.ps, dur: m.dur });
+    }
+  });
+  link.on('down', () => { if (!pvp.inMatch && pvp.hostLink === link) { toast('Lost the host. Join again.', 'err'); leavePvp(); if (current === 'pvp') pvpPart('pvpChoose'); } });
+  pvpPart('pvpJoin');
+  $('pvpJoinAnswer').hidden = true; $('pvpJoinScan').hidden = false; $('pvpJoinStep').hidden = false;
+});
+$('pvpJoinScan').addEventListener('click', () => pvpOpenScanner(async text => {
+  if (!text.startsWith('PS1|O|')) throw new Error('need offer');
+  const ans = await pvp.hostLink.join(text);
+  pvpPart('pvpJoin');
+  $('pvpJoinScan').hidden = true; $('pvpJoinStep').hidden = true; $('pvpJoinAnswer').hidden = false;
+  qrInto($('pvpJoinQR'), ans, 'L'); window.PS.code = ans;
+}, 'pvpJoin'));
+
+$('pvpColors').addEventListener('click', e => {
+  const b = e.target.closest('.sw'); if (!b || b.disabled) return;
+  if (pvp.role === 'host') setColor('p1', b.dataset.c);
+  else if (pvp.hostLink) { pvp.hostLink.send({ k: 'col', c: b.dataset.c }); const me = pvp.players.find(p => p.id === pvp.me); if (me) me.color = b.dataset.c; renderLobby(); }
+});
+function pvpStartMatch() {
+  pvp.players = pvp.players.filter(p => !p.link || p.link.open);
+  if (pvp.players.length < 2 || !pvp.players.every(p => p.color)) { toast('Need 2+ players with different colors'); return; }
+  if (pvp.pending) { pvp.pending.close(); pvp.pending = null; }
+  pvp.inMatch = true;
+  const ps = lobbyList();
+  pvp.players.forEach(p => { if (p.link) p.link.send({ k: 'pstart', you: p.id, ps, dur: PVP.duration }); });
+  if (current !== 'game') show('game');
+  startGame('pvp', null, { role: 'host', me: 'p1', links: pvp.players.filter(p => p.link).map(p => ({ id: p.id, link: p.link })), players: ps, dur: PVP.duration });
+}
+$('pvpStart').addEventListener('click', pvpStartMatch);
+
 // ---------- game buttons ----------
 $('btnSolo').addEventListener('click', () => { show('game'); startGame('solo', null); });
 $('hPause').addEventListener('click', () => pauseGame(true));
@@ -316,12 +461,13 @@ $('ovMenu').addEventListener('click', goMenu);
 $('ovArmory').addEventListener('click', () => { stack.length = 1; show('armory'); });
 $('ovAgain').addEventListener('click', () => {
   const mode = gameState.mode;
+  if (mode === 'pvp') { if (pvp.role === 'host') pvpStartMatch(); else toast('The host starts the next match'); return; }
   if (mode === 'guest') { toast('The host starts the next hunt'); return; }
   if (mode === 'host' && link.open) link.send({ k: 'start' });
   startGame(mode === 'host' && link.open ? 'host' : 'solo', mode === 'host' && link.open ? link : null);
 });
-setOnEnd(() => {
-  $('ovAgain').hidden = gameState.mode === 'guest';
+setOnEnd(r => {
+  $('ovAgain').hidden = gameState.mode === 'guest' || (r.mode === 'pvp' && r.role !== 'host');
 });
 
 // ---------- global wiring ----------
@@ -381,4 +527,5 @@ runBoot(fxLevel(), firstRun && fxLevel() === 'full', VERSION).then(() => {
 });
 
 // Hooks used by the sandbox tests.
-window.PS = { version: VERSION, link, show, game: gameDebug, gameState, settings, progress, scan: text => handleScan(text), menu };
+window.PS = { version: VERSION, link, show, game: gameDebug, gameState, settings, progress, scan: text => handleScan(text), menu,
+  pvp, pvpScan: text => pvpHandleScan(text), injectPeople, classify, people };

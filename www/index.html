@@ -235,6 +235,22 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 #hFire.held { transform: scale(.93); box-shadow: 0 0 calc(var(--glow) * 50px + 8px) var(--accent); }
 #hCamNote { position: absolute; left: 50%; top: calc(76px + var(--safe-t)); transform: translateX(-50%); font-size: 14px; background: var(--hud); padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
 
+/* ---------- people + PvP ---------- */
+#people { position: absolute; inset: 0; pointer-events: none; }
+.pbox { position: absolute; left: 0; top: 0; border: 2px solid var(--pc, var(--ok)); border-radius: 10px; box-shadow: 0 0 10px var(--pc, var(--ok)); }
+.pbox span { position: absolute; left: -2px; bottom: 100%; margin-bottom: 4px; white-space: nowrap; font: 700 11px var(--f-display); letter-spacing: .1em;
+  color: #0B0910; background: var(--pc, var(--ok)); padding: 2px 8px; border-radius: 6px; }
+#xhairNote { position: absolute; bottom: 100%; font: 700 12px var(--f-display); color: var(--ok); letter-spacing: .1em; text-shadow: 0 1px 2px #000; white-space: nowrap; pointer-events: none; }
+#pvpBoard { position: absolute; top: calc(76px + var(--safe-t)); left: 12px; right: 12px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+#pvpBoard span { display: inline-flex; align-items: center; gap: 6px; background: var(--hud); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font: 700 12px var(--f-display); letter-spacing: .06em; }
+#pvpBoard span.me { border-color: var(--c); }
+#pvpBoard span.gone { opacity: .4; }
+#pvpBoard i, .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); vertical-align: middle; }
+.pl { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--surface2); }
+.pl b { font: 700 14px var(--f-display); flex: 1; }
+.sw:disabled { opacity: .3; }
+#hFire:disabled { opacity: .35; }
+
 /* ---------- modals, toast ---------- */
 .modal { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4,3,10,.6); }
 .modal .card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 12px; background: var(--surface); }
@@ -313,7 +329,10 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
       <div class="holoCaption">COLOSSUS · 16 M · 5 STORIES</div>
     </div>
     <button class="btn primary big" id="btnSolo">SOLO HUNT <small>AR camera · bots appear around you</small></button>
-    <button class="btn big" data-go="coop">CO-OP HUNT <small>Two phones · same Wi-Fi or hotspot</small></button>
+    <div class="row">
+      <button class="btn big" data-go="coop">CO-OP <small>2 phones vs bots</small></button>
+      <button class="btn big" data-go="pvp">PVP <small>2–3 players</small></button>
+    </div>
     <div class="tiles">
       <button class="btn tile" data-go="armory"><svg viewBox="0 0 24 24"><path d="M3 14h11l3-3h4v3l-3 3H9l-2 3H4l1-3"/><path d="M9 14v-3h4"/></svg>ARMORY</button>
       <button class="btn tile" data-go="hitlog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>HIT LOG</button>
@@ -361,6 +380,48 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
       <p class="muted" id="guestWait" style="margin:0">Waiting for the host to start…</p>
     </div>
     <div class="linkstate" id="linkState"><i></i><span id="linkText">NOT CONNECTED</span></div>
+  </div>
+</section>
+
+<!-- PVP -->
+<section class="screen" id="s-pvp">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>PVP ARENA</h2></div>
+    <div id="pvpChoose" class="card" style="display:flex;flex-direction:column;gap:12px">
+      <p style="margin:0">Tag your friends. 2 or 3 players, 5-minute match. No internet needed.</p>
+      <ol class="steps"><li>All phones on the same Wi-Fi, or the host phone's hotspot.</li><li>Each player wears a plain shirt in a different color: red, yellow, green or blue.</li><li>The camera spots faces and upper bodies, and reads the shirt color to know who you hit.</li></ol>
+      <button class="btn primary big" id="pvpHostBtn">HOST MATCH <small>Player 1</small></button>
+      <button class="btn big" id="pvpJoinBtn">JOIN MATCH <small>Player 2 or 3</small></button>
+      <p class="muted" style="margin:0;font-size:15px">No photos are saved or sent. Only "player hit" messages go between phones.</p>
+    </div>
+    <div id="pvpHost" class="card" hidden style="display:flex;flex-direction:column;gap:12px">
+      <h3 id="pvpHostStep1">STEP 1 · PLAYER 2 SCANS THIS</h3>
+      <div class="qrtile" id="pvpHostQR"></div>
+      <h3 id="pvpHostStep2">STEP 2 · SCAN PLAYER 2'S CODE</h3>
+      <button class="btn primary" id="pvpHostScan">SCAN PLAYER 2'S CODE</button>
+    </div>
+    <div id="pvpJoin" class="card" hidden style="display:flex;flex-direction:column;gap:12px">
+      <h3 id="pvpJoinStep">STEP 1 · SCAN THE HOST'S CODE</h3>
+      <button class="btn primary" id="pvpJoinScan">SCAN HOST'S CODE</button>
+      <div id="pvpJoinAnswer" hidden style="display:flex;flex-direction:column;gap:12px">
+        <h3>STEP 2 · SHOW THIS TO THE HOST</h3>
+        <div class="qrtile" id="pvpJoinQR"></div>
+      </div>
+    </div>
+    <div id="pvpScanner" hidden style="display:flex;flex-direction:column;gap:12px">
+      <div class="scanbox"><video id="pvpScanVideo" playsinline muted></video></div>
+      <p class="muted" style="margin:0;text-align:center">Point the camera at the other phone's code.</p>
+      <button class="btn" id="pvpScanCancel">CANCEL</button>
+    </div>
+    <div id="pvpLobby" class="card" hidden style="display:flex;flex-direction:column;gap:12px">
+      <h3>PLAYERS</h3>
+      <div id="pvpPlayers" style="display:flex;flex-direction:column;gap:8px"></div>
+      <h3>YOUR SHIRT COLOR</h3>
+      <div class="swatches" id="pvpColors"></div>
+      <button class="btn" id="pvpAdd">ADD PLAYER 3</button>
+      <button class="btn primary big" id="pvpStart" disabled>START PVP MATCH</button>
+      <p class="muted" id="pvpWait" style="margin:0;text-align:center">Pick your color. The host starts the match.</p>
+    </div>
   </div>
 </section>
 
@@ -456,19 +517,21 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 
 <!-- GAME -->
 <section class="screen game" id="s-game">
+  <div id="people"></div>
   <div id="indicators"></div>
   <div id="floaters"></div>
   <div id="lockBox" hidden><i></i><i></i><i></i></div>
   <div class="hud-top">
-    <div class="hbox"><span>WAVE</span><b id="hWave">0</b></div>
-    <div class="hbox shield"><span>SHIELD</span><div class="track"><i id="hShield"></i></div></div>
-    <div class="hbox"><span>HITS</span><b id="hHits">0</b></div>
+    <div class="hbox"><span id="hWaveL">WAVE</span><b id="hWave">0</b></div>
+    <div class="hbox shield"><span id="hShieldL">SHIELD</span><div class="track"><i id="hShield"></i></div></div>
+    <div class="hbox"><span id="hHitsL">HITS</span><b id="hHits">0</b></div>
     <div class="hbox"><span>PTS</span><b id="hPts">0</b></div>
     <button class="iconbtn" id="hPause" aria-label="Pause">II</button>
   </div>
   <div id="hPartner" hidden>● PARTNER LINKED</div>
+  <div id="pvpBoard" hidden></div>
   <div id="hCamNote" hidden>No camera · holo arena mode</div>
-  <div id="xhairZone"><div id="xhair"></div><div id="eggDots"><i></i><i></i><i></i></div><div id="eggTimer"></div></div>
+  <div id="xhairZone"><div id="xhairNote"></div><div id="xhair"></div><div id="eggDots"><i></i><i></i><i></i></div><div id="eggTimer"></div></div>
   <div id="alert" role="status"></div>
   <div id="vignette"></div>
   <div class="hud-bottom">
@@ -479,7 +542,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   <div class="modal" id="pausePanel" hidden>
     <div class="card">
       <h2>PAUSED</h2>
-      <p class="muted" id="pauseCoopNote" style="margin:0">Co-op keeps running while this menu is open.</p>
+      <p class="muted" id="pauseCoopNote" style="margin:0">The other players keep playing while this menu is open.</p>
       <button class="btn primary" id="pResume">RESUME</button>
       <button class="btn" id="pRecenter">RECENTER VIEW</button>
       <button class="btn ghost" id="pQuit">QUIT TO MENU</button>
@@ -487,8 +550,9 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   </div>
   <div class="modal" id="overPanel" hidden>
     <div class="card">
-      <h2 class="ink glow">HUNT OVER</h2>
-      <div class="stats">
+      <h2 class="ink glow" id="ovTitle">HUNT OVER</h2>
+      <table id="ovBoard" hidden></table>
+      <div class="stats" id="ovStats">
         <div><b id="ovWave">0</b><span>Wave</span></div>
         <div><b id="ovKills">0</b><span>Kills</span></div>
         <div><b id="ovHits">0</b><span>Hits</span></div>
