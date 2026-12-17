@@ -9,7 +9,30 @@ permissions:
   contents: write
 
 jobs:
+  # Builds an unsigned test APK on every push (no secrets needed) and shows compiler errors as annotations.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile check (debug build)
+        working-directory: android
+        run: |
+          set -o pipefail
+          if ! gradle assembleDebug --no-daemon 2>&1 | tee build.log; then
+            grep -E "error:|e: |What went wrong|Could not (find|resolve)|> " build.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+
   build:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
