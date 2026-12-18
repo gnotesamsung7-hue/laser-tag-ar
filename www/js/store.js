@@ -8,7 +8,7 @@ const DEF_SET = { theme: null, fx: null, vol: 0.6, mute: false, hue: 22, glow: 0
 function defProgress() {
   const byBot = {};
   BOT_TYPES.forEach(t => { byBot[t] = { hits: 0, kills: 0 }; });
-  return { points: 0, lifetime: 0, hits: 0, kills: 0, shots: 0, bestWave: 0, games: 0, unlocked: ['pulse'], equipped: 'pulse', eggCount: 0, byBot, pvpTags: 0, pvpOuts: 0, pvpWins: 0, pvpMatches: 0 };
+  return { points: 0, lifetime: 0, hits: 0, kills: 0, shots: 0, bestWave: 0, games: 0, unlocked: ['pulse'], equipped: 'pulse', eggCount: 0, byBot, pvpTags: 0, pvpOuts: 0, pvpWins: 0, pvpMatches: 0, drones: {}, droneHits: 0, portals: 0 };
 }
 
 function load(key, def) {

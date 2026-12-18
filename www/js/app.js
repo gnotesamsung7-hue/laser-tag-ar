@@ -1,5 +1,5 @@
 // Predator Scope: screens, settings, armory, hit log, neon theme, sound studio, share, co-op pairing and the PvP lobby.
-import { VERSION, APK_URL, WEAPONS, BOTS, BOT_TYPES, NEON, CROSSHAIRS, ART, PVP } from './config.js';
+import { VERSION, APK_URL, WEAPONS, BOTS, BOT_TYPES, NEON, CROSSHAIRS, ART, PVP, DRONES, DRONE_UPS, DRONE_UP_COST, DRONE_MAX_LV } from './config.js';
 import { settings, saveSettings, progress, saveProgress, resetProgress, hitCount, recentHits, clearHits } from './store.js';
 import { audio, EVENTS, recordClip } from './audio.js';
 import { S, initRenderer, createMenuView, setView } from './scene.js';
@@ -8,6 +8,7 @@ import { Link } from './net.js';
 import { qrInto, Scanner } from './qr.js';
 import { runBoot, initCursor, toast, confirmBox } from './fx.js';
 import { SHIRTS, injectPeople, classify, people } from './people.js';
+import { loadModels, GLB } from './models.js';
 
 const $ = id => document.getElementById(id);
 const $$ = sel => [...document.querySelectorAll(sel)];
@@ -106,8 +107,50 @@ const WICON = {
   nova: '<circle cx="28" cy="25" r="6"/><path d="M4 25h18M28 15v3M28 32v3M18 25h0M36 25h2"/>',
   titan: '<path d="M4 20h22l6 5-6 5H4zM10 20v10M26 20v10"/>',
 };
+let armTab = 'weapons';
+$('armTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { armTab = b.dataset.t; renderArmory(); } });
+const DRONE_ICON = '<svg viewBox="0 0 40 40"><circle cx="9" cy="10" r="6"/><circle cx="31" cy="10" r="6"/><circle cx="9" cy="30" r="6"/><circle cx="31" cy="30" r="6"/><rect x="15" y="12" width="10" height="16" rx="3"/></svg>';
+function droneData(id) { progress.drones = progress.drones || {}; return progress.drones[id] || (progress.drones[id] = { owned: false, dmg: 0, rate: 0, range: 0, armor: 0 }); }
+function renderDrones() {
+  $('droneList').innerHTML = DRONES.map(d => {
+    const st = droneData(d.id);
+    const ups = DRONE_UPS.map(u => {
+      const lv = st[u.id] || 0, cost = DRONE_UP_COST[lv];
+      const pips = Array.from({ length: DRONE_MAX_LV }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+      const btn = lv >= DRONE_MAX_LV ? '<button class="btn" disabled>MAX</button>'
+        : `<button class="btn" data-up="${d.id}:${u.id}" ${!st.owned || progress.points < cost ? 'disabled' : ''} aria-label="Upgrade ${u.name}">+ ◆ ${cost.toLocaleString()}</button>`;
+      return `<div class="dstat"><span>${u.name}</span><div class="pips">${pips}</div>${btn}</div>`;
+    }).join('');
+    const buy = st.owned ? '<button class="btn" disabled>IN YOUR SQUAD</button>'
+      : `<button class="btn primary" data-dbuy="${d.id}" ${progress.points < d.cost ? 'disabled' : ''}>BUY · ◆ ${d.cost.toLocaleString()}</button>`;
+    return `<div class="card weapon${st.owned ? ' equipped' : ''}"><div class="wicon" style="--ink:hsl(${d.hue} 100% 55%)">${DRONE_ICON}</div>
+      <div><h4>${d.name.toUpperCase()}</h4><p>${d.info}</p>${ups}</div>${buy}</div>`;
+  }).join('');
+}
+$('droneList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.dbuy) {
+    const d = DRONES.find(x => x.id === b.dataset.dbuy), st = droneData(d.id);
+    if (progress.points < d.cost) return;
+    progress.points -= d.cost; st.owned = true; saveProgress();
+    audio.play('unlock'); toast(`${d.name} joined your squad`);
+  }
+  if (b.dataset.up) {
+    const [id, key] = b.dataset.up.split(':'), st = droneData(id), lv = st[key] || 0, cost = DRONE_UP_COST[lv];
+    if (!st.owned || lv >= DRONE_MAX_LV || progress.points < cost) return;
+    progress.points -= cost; st[key] = lv + 1; saveProgress();
+    audio.ui('chime');
+  }
+  renderArmory();
+});
 function renderArmory() {
   $$('.ptsNow').forEach(e => { e.textContent = progress.points.toLocaleString(); });
+  $$('#armTabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === armTab)));
+  $('armoryList').hidden = armTab !== 'weapons';
+  $('droneList').hidden = armTab !== 'drones';
+  $('armNote').textContent = armTab === 'weapons' ? 'Earn points by hitting bots. Spend them here to unlock weapons.'
+    : 'Drone sentries fly with you and shoot bots for you. Buy up to 3, then upgrade them. They sit out PvP.';
+  if (armTab === 'drones') { renderDrones(); return; }
   const maxDmg = Math.max(...WEAPONS.map(w => w.dmg * w.pellets));
   $('armoryList').innerHTML = WEAPONS.map(w => {
     const own = progress.unlocked.includes(w.id), eq = progress.equipped === w.id;
@@ -142,12 +185,14 @@ async function renderLog() {
   const stats = [[total.toLocaleString(), 'Hits saved'], [progress.kills.toLocaleString(), 'Kills'], [acc + '%', 'Accuracy'],
     [progress.lifetime.toLocaleString(), 'Points earned'], [progress.bestWave, 'Best wave'], [progress.games, 'Hunts']];
   if (progress.pvpMatches) stats.push([progress.pvpTags, 'Player tags'], [progress.pvpOuts, 'Tag-outs'], [progress.pvpWins, 'PvP wins']);
+  if (progress.droneHits) stats.push([progress.droneHits, 'Drone hits']);
+  if (progress.portals) stats.push([progress.portals, 'Portals opened']);
   if (progress.eggCount) stats.push([progress.eggCount, 'Hunter mode']);
   $('logStats').innerHTML = stats.map(s => `<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join('');
   $('logBots').innerHTML = '<tr><th>Bot</th><th>Size</th><th class="n">Hits</th><th class="n">Kills</th></tr>' +
     BOT_TYPES.map(t => `<tr><td>${ART.bots ? `<img src="img/bots/${t}.png" alt="" width="24" height="24" style="vertical-align:middle"> ` : ''}${BOTS[t].name}</td><td class="muted">${BOTS[t].label}</td><td class="n">${progress.byBot[t].hits}</td><td class="n">${progress.byBot[t].kills}</td></tr>`).join('');
   const list = await recentHits(40);
-  const wn = Object.fromEntries(WEAPONS.map(w => [w.id, w.name]));
+  const wn = Object.fromEntries(WEAPONS.map(w => [w.id, w.name]).concat(DRONES.map(d => ['drone-' + d.id, d.name + ' drone'])));
   $('logList').innerHTML = list.length
     ? '<tr><th>Time</th><th>Bot</th><th>Weapon</th><th class="n">Pts</th></tr>' + list.map(h => {
       const d = new Date(h.t);
@@ -224,6 +269,7 @@ $('shareBtn').addEventListener('click', async () => {
   } catch (e) { toast('Could not share. Show the QR code instead.'); }
 });
 $('cardBtn').addEventListener('click', () => { location.href = 'qr-card.html'; });
+$('sheetsBtn').addEventListener('click', () => { location.href = 'sheets.html'; });
 
 // ---------- settings ----------
 function renderSettings() {
@@ -286,7 +332,7 @@ $('coopHostBtn').addEventListener('click', async () => {
 $('hostScan').addEventListener('click', () => openScanner(async text => {
   if (!text.startsWith('PS1|A|')) throw new Error('need answer');
   await link.accept(text);
-  coopPart('coopHost'); toast('Connecting…');
+  if (!link.open) { coopPart('coopHost'); toast('Connecting…'); } // the link can already be up on a fast network
 }, 'coopHost'));
 $('coopJoinBtn').addEventListener('click', () => { coopPart('coopJoin'); $('joinAnswer').hidden = true; $('joinScan').hidden = false; $('joinStep').hidden = false; });
 $('joinScan').addEventListener('click', () => openScanner(async text => {
@@ -326,7 +372,7 @@ function renderLobby() {
   const shirt = id => SHIRTS.find(c => c.id === id);
   $('pvpPlayers').innerHTML = pvp.players.map(p => {
     const s = shirt(p.color);
-    return `<div class="pl"><i class="dot" style="background:${s ? s.css : 'transparent'};border:1px solid var(--line)"></i><b>${p.id.toUpperCase()}${p.id === pvp.me ? ' · YOU' : ''}${p.id === 'p1' ? ' · HOST' : ''}</b><span class="muted">${s ? s.name : 'picking…'}</span></div>`;
+    return `<div class="pl"><i class="dot" style="background:${s ? s.css : 'transparent'};border:1px solid var(--line)"></i><b>${p.id.toUpperCase()}${p.id === pvp.me ? ' · YOU' : ''}${p.id === 'p1' ? ' · HOST' : ''}</b><span class="muted">badge ${p.id.toUpperCase()} · ${s ? s.name : 'picking…'}</span></div>`;
   }).join('') || '<p class="muted" style="margin:0">Connecting…</p>';
   const mine = (pvp.players.find(p => p.id === pvp.me) || {}).color;
   $('pvpColors').innerHTML = SHIRTS.map(c => {
@@ -337,7 +383,8 @@ function renderLobby() {
   $('pvpAdd').hidden = !host || pvp.players.length >= PVP.maxPlayers;
   $('pvpStart').hidden = !host;
   $('pvpStart').disabled = !(pvp.players.length >= 2 && pvp.players.every(p => p.color));
-  $('pvpWait').textContent = host ? 'Everyone picks a different color, then start.' : 'Pick your color. The host starts the match.';
+  $('pvpWait').textContent = (host ? 'Everyone picks a different color, then start.' : 'Pick your color. The host starts the match.') +
+    (pvp.me ? ` Printed badges? Wear badge ${pvp.me.toUpperCase()}.` : '');
 }
 function broadcastLobby() {
   pvp.players.forEach(p => { if (p.link) p.link.send({ k: 'lobby', you: p.id, ps: lobbyList() }); });
@@ -403,8 +450,9 @@ $('pvpHostBtn').addEventListener('click', () => {
 });
 $('pvpHostScan').addEventListener('click', () => pvpOpenScanner(async text => {
   if (!text.startsWith('PS1|A|') || !pvp.pending) throw new Error('need answer');
-  await pvp.pending.accept(text);
-  pvpPart('pvpHost'); toast('Connecting…');
+  const l = pvp.pending;
+  await l.accept(text);
+  if (!l.open) { pvpPart('pvpHost'); toast('Connecting…'); } // the link can already be up on a fast network
 }, 'pvpHost'));
 $('pvpAdd').addEventListener('click', () => hostSlot());
 
@@ -516,6 +564,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { i
 $$('.verText').forEach(e => { e.textContent = VERSION; });
 initRenderer($('gl'));
 menu = createMenuView();
+loadModels().then(() => { if (GLB.colossus) menu.useModel(GLB.colossus); });
 applyTheme();
 applyFx();
 renderTitle();

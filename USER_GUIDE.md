@@ -1,16 +1,17 @@
 # Predator Scope – User Guide
 
-Version 1.2.0 · December 2026
+Version 1.3.0 · December 2026
 
 ## What it is
 
-Predator Scope turns your phone into a laser blaster. Robot bots appear in your camera view, all around you. Aim with the crosshair, press **FIRE** and hear the laser. Bots come in every size, from a 6 cm Mite to a Colossus as tall as a 5-story building. You can also play PvP: tag up to 2 friends in a 5-minute match.
+Predator Scope turns your phone into a laser blaster. Robot bots appear in your camera view, all around you. Aim with the crosshair, press **FIRE** and hear the laser. Bots come in every size, from a 6 cm Mite to a Colossus as tall as a 5-story building. You can also play PvP: tag up to 2 friends in a 5-minute match. Print portal markers and bots crawl out of your table. Buy drone sentries that fight beside you.
 
 ## What you need
 
 - An Android phone with a camera.
 - For co-op: a second Android phone. Both on the same Wi-Fi, or one phone's hotspot. A hotspot is when one phone shares its own Wi-Fi.
 - For PvP: 2 or 3 Android phones, and a plain shirt for each player in a different color: red, yellow, green or blue.
+- Optional: a printer and A4 paper for the game sheets (portals, co-op anchor, PvP badges).
 - Some room to turn around safely.
 
 ## Getting started
@@ -68,6 +69,27 @@ The first time, the phone may ask to install **Google Play Services for AR**. Ta
 
 The camera spots real people around you. They get a green **FRIENDLY** box. If the crosshair is on a person, your shots stop and you see **FRIENDLY · HOLD FIRE**. Move the crosshair off them to shoot bots again.
 
+## Print the game sheets
+
+1. Tap **SHARE**, then **PRINT GAME SHEETS (A4)**.
+2. Tap **PRINT**. Pick your printer.
+3. Set the size to **100%** or **Actual size**. Don't use "Fit to page". The marker sizes must stay exact.
+
+You get 5 pages: portals A + B, portals C + D, the co-op anchor, and badges P1, P2 and P3.
+
+You can also print them from a computer. They are in the **print** folder of the game's GitHub page, as PDF files.
+
+## Open a portal
+
+1. Cut out a portal marker (A, B, C or D).
+2. Lay it flat on a table or the floor.
+3. Start a hunt and point the camera at it. Hold still for a second.
+4. **PORTAL A OPEN** shows, and a glowing rift appears on the marker.
+
+Bots now crawl out of the rift. They start tiny and grow as they climb out. If the marker is on a table, they jump down to the floor. Use up to 4 portals at once.
+
+Tip: good light helps. Look at the marker from about an arm's length, not from the side.
+
 ## Play with a friend (co-op)
 
 Player 1 hosts. Player 2 joins.
@@ -82,6 +104,14 @@ Player 1 hosts. Player 2 joins.
 8. Player 1 taps **START CO-OP HUNT**.
 
 You share one shield and fight the same bots. Each phone keeps its own points.
+
+### Line up with the co-op anchor
+
+Without the anchor, bots line up only roughly on both phones. With it, they appear in the same spot for both of you.
+
+1. Lay the printed **CO-OP ANCHOR** flat between you.
+2. When the hunt starts, both point the camera at it.
+3. **ANCHOR LOCKED** shows on each phone.
 
 ## Play against friends (PvP)
 
@@ -101,6 +131,12 @@ Set up the match:
 5. For a third player, Player 1 taps **ADD PLAYER 3**. Repeat steps 3 and 4 with Player 3.
 6. Each player taps their shirt color under **YOUR SHIRT COLOR**. A color someone else took turns faded.
 7. Player 1 taps **START PVP MATCH**.
+
+Printed badges (optional, more reliable):
+
+- Each player pins their printed badge on the chest. Player 1 wears **P1**, Player 2 wears **P2**, Player 3 wears **P3**.
+- The lobby shows each player's badge number.
+- When the camera can read a badge, it knows exactly who you hit. If it can't, it uses the shirt color.
 
 During the match:
 
@@ -122,6 +158,21 @@ The camera only looks for faces and shirt colors while you play. No photos are s
 4. To change back, tap **EQUIP** under another weapon you own.
 
 Example: the **Scatter Beam** fires six beams. It is great for tiny Mites.
+
+## Get drone sentries
+
+Drone sentries fly in front of you and shoot bots for you.
+
+1. Tap **ARMORY**, then **DRONES**.
+2. Tap **BUY** under a drone you can afford.
+   - **Scout**: quick, light shots.
+   - **Guardian**: its shield ring blocks shots aimed at you.
+   - **Striker**: twin cannons that hit hard.
+3. To make a drone stronger, tap **+** next to **Damage**, **Fire rate**, **Range** or **Armor**. Each one goes up to 5 levels.
+
+During a hunt, your drones show in the bottom left with a health bar. If a drone goes down, it comes back next wave. Drones sit out PvP and never shoot through a real person.
+
+The drone model is a 3D scan of a real drone I own.
 
 ## See your hits
 
@@ -197,7 +248,10 @@ Open **SETTINGS**.
 - If PvP shows **NOT IN MATCH**, that shirt color isn't in this match. Check everyone picked the right color.
 - If people are not spotted at all, stand in better light and face the camera. The first moments after a match starts can be slower while the phone gets ready.
 - If an orange shirt counts as red, that's expected. Pick red and avoid wearing orange next to a red player.
+- If a portal doesn't open, add light, hold the phone about an arm's length away, and look at the marker more from above.
+- If a marker was printed too small or too big, print again at 100% (actual size).
+- If bots on both co-op phones don't line up, both point at the anchor again until **ANCHOR LOCKED** shows.
 
 ## Version
 
-Predator Scope 1.2.0 · December 2026
+Predator Scope 1.3.0 · December 2026

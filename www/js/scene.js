@@ -114,7 +114,8 @@ export function createMenuView() {
   });
   const holoEye = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending });
   const holo = new THREE.Group();
-  const model = buildBot('colossus', { line: holoLine, body: holoBody, eye: holoEye });
+  const model = new THREE.Group();
+  model.add(buildBot('colossus', { line: holoLine, body: holoBody, eye: holoEye }));
   holo.add(model);
   const coneMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -181,6 +182,20 @@ export function createMenuView() {
     // Test hooks: freeze time, jump to a moment, hide particles and hologram (used to prove the loop has no seam).
     testFreeze(t, bare) { st.frozen = t != null; if (t != null) st.t = t; scene.children.forEach(o => { if (o.isPoints || o === holo) o.visible = !bare; }); if (!bare) placeHolo(); },
     setHolo(on) { st.holoOn = on; placeHolo(); },
+    // Swap in the Blender model, drawn as a hologram: scanline fill + glowing edges.
+    useModel(src) {
+      model.clear();
+      const m = src.clone(true);
+      const lines = [];
+      m.traverse(o => {
+        if (!o.isMesh) return;
+        const glow = /^(Neon|Eye)$/.test(o.material.name);
+        o.material = glow ? holoEye : holoBody;
+        if (!glow) lines.push(o);
+      });
+      lines.forEach(o => o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), holoLine)));
+      model.add(m);
+    },
     drag(dx) { st.rotY += dx * 0.012; },
     zoom(f) { st.zoom = Math.min(1.5, Math.max(0.6, st.zoom * f)); placeHolo(); },
     parallax(x, y) { st.parX = Math.max(-1, Math.min(1, x)); st.parY = Math.max(-1, Math.min(1, y)); },

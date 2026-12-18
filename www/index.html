@@ -236,6 +236,13 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 #hFire.held { transform: scale(.93); box-shadow: 0 0 calc(var(--glow) * 50px + 8px) var(--accent); }
 #hCamNote { position: absolute; left: 50%; top: calc(76px + var(--safe-t)); transform: translateX(-50%); font-size: 14px; background: var(--hud); padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
 
+/* ---------- drones (armory) ---------- */
+.pips { display: flex; gap: 4px; align-items: center; }
+.pips i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface2); }
+.pips i.on { background: var(--accent); border-color: var(--accent); }
+.dstat { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); min-height: 44px; }
+.dstat .btn { min-height: 40px; padding: 8px 10px; font-size: 11px; }
+
 /* ---------- people + PvP ---------- */
 #people { position: absolute; inset: 0; pointer-events: none; }
 .pbox { position: absolute; left: 0; top: 0; border: 2px solid var(--pc, var(--ok)); border-radius: 10px; box-shadow: 0 0 10px var(--pc, var(--ok)); }
@@ -251,6 +258,12 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .pl b { font: 700 14px var(--f-display); flex: 1; }
 .sw:disabled { opacity: .3; }
 #hFire:disabled { opacity: .35; }
+
+#droneHud { position: absolute; left: 16px; bottom: calc(92px + var(--safe-b)); display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+#droneHud span { position: relative; overflow: hidden; min-width: 110px; padding: 3px 8px; border-radius: 8px; background: var(--hud); border: 1px solid var(--c);
+  font: 700 10px var(--f-display); letter-spacing: .1em; }
+#droneHud span i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); opacity: .3; }
+#droneHud span.down { opacity: .4; }
 
 /* ---------- modals, toast ---------- */
 .modal { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4,3,10,.6); }
@@ -377,6 +390,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
     <div id="coopReady" class="card" hidden style="display:flex;flex-direction:column;gap:12px;text-align:center">
       <h2 class="ink glow">LINKED</h2>
       <p style="margin:0">Stand side by side. Face the same way.</p>
+      <p class="muted" style="margin:0;font-size:15px">Have the printed CO-OP ANCHOR sheet? Both point at it when the hunt starts, so bots line up on both phones.</p>
       <button class="btn primary big" id="coopStart">START CO-OP HUNT</button>
       <p class="muted" id="guestWait" style="margin:0">Waiting for the host to start…</p>
     </div>
@@ -430,8 +444,10 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 <section class="screen" id="s-armory">
   <div class="wrap">
     <div class="top"><button class="iconbtn" data-back aria-label="Back">‹</button><h2>ARMORY</h2><div class="pts">◆ <b class="ptsNow">0</b></div></div>
-    <p class="muted" style="margin:0">Earn points by hitting bots. Spend them here to unlock weapons.</p>
+    <div class="seg" id="armTabs"><button data-t="weapons" aria-pressed="true">WEAPONS</button><button data-t="drones" aria-pressed="false">DRONES</button></div>
+    <p class="muted" id="armNote" style="margin:0">Earn points by hitting bots. Spend them here to unlock weapons.</p>
     <div id="armoryList" style="display:flex;flex-direction:column;gap:12px"></div>
+    <div id="droneList" hidden style="display:flex;flex-direction:column;gap:12px"></div>
   </div>
 </section>
 
@@ -492,6 +508,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
     </div>
     <button class="btn primary" id="shareBtn">SHARE LINK</button>
     <button class="btn" id="cardBtn">PRINT QR CARD</button>
+    <button class="btn" id="sheetsBtn">PRINT GAME SHEETS (A4) <small>Portals · co-op anchor · PvP badges</small></button>
   </div>
 </section>
 
@@ -531,6 +548,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   </div>
   <div id="hPartner" hidden>● PARTNER LINKED</div>
   <div id="pvpBoard" hidden></div>
+  <div id="droneHud"></div>
   <div id="hCamNote" hidden>No camera · holo arena mode</div>
   <div id="xhairZone"><div id="xhairNote"></div><div id="xhair"></div><div id="eggDots"><i></i><i></i><i></i></div><div id="eggTimer"></div></div>
   <div id="alert" role="status"></div>
@@ -580,6 +598,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 
 <script src="vendor/jsQR.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="vendor/zxing.min.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

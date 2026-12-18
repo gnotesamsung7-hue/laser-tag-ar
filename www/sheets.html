@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Predator Scope – game sheets (A4)</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face { font-family: Orbitron; src: url(fonts/orbitron-latin-700-normal.woff2) format('woff2'); font-weight: 700; }
+@page { size: A4 portrait; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #E9E6F1; font: 600 15px/1.35 system-ui, sans-serif; color: #16131F; }
+.bar { position: sticky; top: 0; display: flex; gap: 8px; padding: 12px; background: #16131F; z-index: 2; }
+.bar a, .bar button { font: 700 14px Orbitron, sans-serif; padding: 12px 16px; border-radius: 10px; border: 0; background: #FF6A1A; color: #0B0910; text-decoration: none; }
+.bar a { background: #fff; }
+.hint { padding: 8px 16px; color: #444; }
+.page { width: 210mm; height: 297mm; margin: 12px auto; background: #fff; position: relative; overflow: hidden; page-break-after: always; }
+.page h2 { font: 700 5mm Orbitron, sans-serif; margin: 0; position: absolute; left: 12mm; top: 6mm; }
+.page p { position: absolute; left: 12mm; bottom: 6mm; margin: 0; font-size: 3.2mm; color: #555; }
+.page img { position: absolute; display: block; }
+@media print { body { background: #fff; } .bar, .hint { display: none; } .page { margin: 0; } }
+</style>
+</head>
+<body>
+<div class="bar"><a href="index.html">‹ BACK</a><button id="print">PRINT</button></div>
+<p class="hint">Print at 100% (actual size), not "fit to page". Marker sizes must stay exact.</p>
+
+<section class="page">
+  <h2>PORTAL MARKERS A + B</h2>
+  <img src="markers/portal-A.png" alt="Portal A" style="left:37.5mm;top:12mm;width:135mm">
+  <img src="markers/portal-B.png" alt="Portal B" style="left:37.5mm;top:150mm;width:135mm">
+  <p>Cut them out. Put one or more on a table or the floor. Bots crawl out of them.</p>
+</section>
+<section class="page">
+  <h2>PORTAL MARKERS C + D</h2>
+  <img src="markers/portal-C.png" alt="Portal C" style="left:37.5mm;top:12mm;width:135mm">
+  <img src="markers/portal-D.png" alt="Portal D" style="left:37.5mm;top:150mm;width:135mm">
+  <p>Cut them out. Put one or more on a table or the floor. Bots crawl out of them.</p>
+</section>
+<section class="page">
+  <h2>CO-OP ANCHOR</h2>
+  <img src="markers/anchor.png" alt="Co-op anchor" style="left:15mm;top:40mm;width:180mm">
+  <p>Lay it flat between the players. Both phones point at it when the hunt starts.</p>
+</section>
+<section class="page">
+  <h2>PVP CHEST BADGE P1</h2>
+  <img src="markers/badge-P1.png" alt="Badge P1" style="left:20mm;top:40mm;width:170mm">
+  <p>Player 1 (host) pins this on the chest.</p>
+</section>
+<section class="page">
+  <h2>PVP CHEST BADGE P2</h2>
+  <img src="markers/badge-P2.png" alt="Badge P2" style="left:20mm;top:40mm;width:170mm">
+  <p>Player 2 pins this on the chest.</p>
+</section>
+<section class="page">
+  <h2>PVP CHEST BADGE P3</h2>
+  <img src="markers/badge-P3.png" alt="Badge P3" style="left:20mm;top:40mm;width:170mm">
+  <p>Player 3 pins this on the chest.</p>
+</section>
+<script>
+document.getElementById('print').onclick = () => (window.PSAndroid && window.PSAndroid.printPage) ? window.PSAndroid.printPage() : window.print();
+</script>
+</body>
+</html>

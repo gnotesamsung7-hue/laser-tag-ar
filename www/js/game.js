@@ -1,8 +1,10 @@
 // The hunt: AR camera view, gyro aiming, crosshair + trigger, bots from 6 cm to 16 m,
-// enemy shots, waves, hit storage, Wi-Fi co-op sync, 3-player PvP, ARCore room mapping and the hidden hunter mode.
+// enemy shots, waves, hit storage, Wi-Fi co-op sync, 3-player PvP, ARCore room mapping, QR portals,
+// the co-op anchor, PvP badges, drone sentries and the hidden hunter mode.
 import { THREE, S, registerView, setView, gridMaterial, accentColor } from './scene.js';
-import { buildBot, makeMats, HIT } from './models.js';
-import { WEAPONS, BOTS, BOT_TYPES, SHOTS, PVP } from './config.js';
+import { buildBot, makeMats, HIT, GLB } from './models.js';
+import { WEAPONS, BOTS, BOT_TYPES, SHOTS, PVP, DRONES, MARKERS } from './config.js';
+import { startMarkerScan, stopMarkerScan, readRegion } from './markers.js';
 import { settings, progress, saveProgress, recordHit, flushHits } from './store.js';
 import { audio } from './audio.js';
 import { startPeople, stopPeople, personAt, SHIRTS, usePeopleExternal, externalFaces } from './people.js';
@@ -54,6 +56,10 @@ export function crosshairSVG(style) {
 function init() {
   if (scene) return;
   scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x30283c, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+  sun.position.set(3, 8, 4);
+  scene.add(sun);
   camera = new THREE.PerspectiveCamera(62, 1, 0.02, 400);
   camera.position.copy(EYE);
   video = $('cam');
@@ -194,30 +200,70 @@ function makeBar() {
   return { g, fg };
 }
 
-function makeBot(type, pos, id) {
-  const def = BOTS[type];
-  const g = protos[type].clone(true);
-  const line = shared.line.clone(); line.color.copy(enemyColor);
-  const body = shared.body.clone();
-  const eye = shared.eye.clone(); eye.color.copy(enemyColor).lerp(new THREE.Color(0xffffff), 0.35);
-  const parts = { legs: [], arms: [], rotors: [], eyes: [], spin: null };
+// One bot's look: the Blender model (models/<type>.glb) when loaded, else the built-in block shapes.
+// Every bot gets its own materials so hits can flash and kills can fade one bot only.
+function instBot(type, neonColor, eyeColor) {
+  const mats = { body: [], neon: [], eye: [], all: [] };
+  const parts = { legs: [], arms: [], rotors: [], eyes: [], spin: null, glb: !!GLB[type] };
+  let g;
+  if (GLB[type]) {
+    g = new THREE.Group();
+    g.add(GLB[type].clone(true));
+    const made = new Map();
+    g.traverse(o => {
+      if (!o.isMesh) return;
+      let m = made.get(o.material);
+      if (!m) {
+        const n = o.material.name;
+        if (n === 'Neon' || n === 'Wing') {
+          m = new THREE.MeshBasicMaterial({ color: neonColor, transparent: n === 'Wing', opacity: n === 'Wing' ? 0.35 : 1, side: n === 'Wing' ? THREE.DoubleSide : THREE.FrontSide, depthWrite: n !== 'Wing' });
+          mats.neon.push(m);
+        } else if (n === 'Eye' || n === 'Core') {
+          m = new THREE.MeshBasicMaterial({ color: eyeColor });
+          mats.eye.push(m);
+        } else {
+          m = o.material.clone();
+          mats.body.push(m);
+        }
+        made.set(o.material, m); mats.all.push(m);
+      }
+      o.material = m;
+    });
+  } else {
+    g = protos[type].clone(true);
+    const line = shared.line.clone(); line.color.copy(neonColor);
+    const body = shared.body.clone();
+    const eye = shared.eye.clone(); eye.color.copy(eyeColor);
+    g.traverse(o => {
+      if (o.material === shared.line) o.material = line;
+      else if (o.material === shared.body) o.material = body;
+      else if (o.material === shared.eye) o.material = eye;
+    });
+    Object.assign(mats, { body: [body], neon: [line], eye: [eye], all: [line, body, eye] });
+  }
   g.traverse(o => {
-    if (o.material === shared.line) o.material = line;
-    else if (o.material === shared.body) o.material = body;
-    else if (o.material === shared.eye) o.material = eye;
     if (/^leg\d/.test(o.name)) parts.legs.push(o);
     if (/^arm\d/.test(o.name)) parts.arms.push(o);
-    if (o.name === 'rotor') parts.rotors.push(o);
-    if (o.name === 'eye') parts.eyes.push(o);
+    if (/^rotor/.test(o.name)) parts.rotors.push(o);
+    if (/^eye/.test(o.name)) parts.eyes.push(o);
     if (o.name === 'spin') parts.spin = o;
   });
+  return { g, mats, parts };
+}
+function setFlash(mats, on) {
+  mats.body.forEach(m => { if (m.emissive) m.emissive.setHex(on ? 0x666666 : 0x000000); else m.color.setHex(on ? 0xffffff : 0x0b0812); });
+}
+
+function makeBot(type, pos, id) {
+  const def = BOTS[type];
+  const { g, mats, parts } = instBot(type, enemyColor, new THREE.Color().copy(enemyColor).lerp(new THREE.Color(0xffffff), 0.35));
   g.scale.setScalar(def.size);
   g.position.copy(pos);
   g.lookAt(EYE.x, pos.y, EYE.z);
   scene.add(g);
   const hpMul = 1 + Math.max(0, G.wave - 1) * 0.06;
   const b = {
-    id, type, def, g, line, body, eye, parts,
+    id, type, def, g, mats, parts, emerge: null,
     hp: def.hp * hpMul, max: def.hp * hpMul, alive: true, die: 0, flash: 0,
     phase: Math.random() * 6.28, wp: 0, walk: 0, baseY: pos.y, strafe: Math.random() < 0.5 ? -1 : 1,
     fireT: def.fire ? rand(def.fire * 0.6, def.fire * 1.3) : 0, charging: false,
@@ -230,7 +276,7 @@ function makeBot(type, pos, id) {
 function removeBot(b) {
   scene.remove(b.g);
   if (b.bar) { scene.remove(b.bar.g); b.bar.fg.material.dispose(); }
-  b.line.dispose(); b.body.dispose(); b.eye.dispose();
+  b.mats.all.forEach(m => m.dispose());
   botById.delete(b.id);
   const i = bots.indexOf(b); if (i >= 0) bots.splice(i, 1);
 }
@@ -246,6 +292,7 @@ function spawnBot(type) {
     const b = wallBurst(type);
     if (b) return b;
   }
+  if (PORTALS.size && type !== 'colossus' && Math.random() < 0.6) return portalSpawn(type);
   const base = ROOM.on ? facingYaw() : 0;
   let a = 0, d = 0;
   for (let tries = 0; tries < 6; tries++) {
@@ -310,6 +357,7 @@ function waveUpdate(dt) {
 }
 
 function aiBot(b, dt) {
+  if (b.emerge) { emergeUpdate(b, dt); return; }
   const d = b.def, p = b.g.position;
   // Everything is measured from the player, who can walk around in room-mapping mode.
   const dx = p.x - EYE.x, dz = p.z - EYE.z;
@@ -368,7 +416,7 @@ function animateBot(b, dt) {
   const sw = b.walk > 0.01 ? 0.5 : 0;
   b.parts.legs.forEach((l, i) => { l.rotation.x = Math.sin(b.wp + (i % 2) * Math.PI + (i > 1 ? Math.PI : 0)) * sw; });
   b.parts.arms.forEach((a, i) => { a.rotation.x = b.charging && i === 1 ? -1.2 : Math.sin(b.wp + i * Math.PI) * sw * 0.6; });
-  b.parts.rotors.forEach(r => { r.rotation.z += dt * 30; });
+  b.parts.rotors.forEach(r => { if (b.parts.glb) r.rotation.y += dt * 30; else r.rotation.z += dt * 30; });
   if (b.parts.spin) { b.parts.spin.rotation.y += dt * 4; b.parts.spin.rotation.x += dt * 2.6; }
   const es = b.charging ? 1.6 + Math.sin(G.time * 30) * 0.2 : 1;
   b.parts.eyes.forEach(e => e.scale.setScalar(es));
@@ -376,11 +424,11 @@ function animateBot(b, dt) {
     const sgn = Math.sign(Math.sin(b.wp));
     if (sgn !== b.stepSign) { b.stepSign = sgn; G.shake = Math.max(G.shake, 0.25); }
   }
-  if (b.flash > 0) { b.flash -= dt; b.body.color.setHex(b.flash > 0 ? 0xffffff : 0x0b0812); }
+  if (b.flash > 0) { b.flash -= dt; setFlash(b.mats, b.flash > 0); }
   if (!b.alive) {
     b.die -= dt;
     const k = Math.max(0, b.die / 0.6);
-    b.line.opacity = 0.95 * k; b.body.opacity = 0.8 * k; b.eye.transparent = true; b.eye.opacity = k;
+    b.mats.all.forEach(m => { m.transparent = true; m.opacity = k; });
     b.g.scale.setScalar(d.size * (1 + (1 - k) * 0.15));
     if (b.die <= 0) removeBot(b);
     return;
@@ -428,6 +476,7 @@ function updateProjs(dt) {
         if (wt <= step) { spark(p.pos.clone().addScaledVector(tmp3, wt), p.r * 2, p.pos.distanceTo(EYE)); removeProj(p); continue; }
       }
       p.pos.addScaledVector(p.vel, dt);
+      if (droneBlock(p)) { removeProj(p); continue; }
       const d = p.pos.distanceTo(EYE);
       if (d < 0.55 + p.r * 0.5) { hurt(p.dmg); removeProj(p); continue; }
       if (tmp.subVectors(p.pos, EYE).dot(p.vel) > 0 && d > 2) { removeProj(p); continue; }
@@ -525,7 +574,8 @@ function fire(w, lock) {
     const end = o.clone().addScaledVector(dir, endT);
     const muzzle = camera.localToWorld(new V(w.id === 'twin' && i ? -0.12 : 0.12, -0.17, -0.35));
     spawnBeam(muzzle, end, w, 'me');
-    ends.push([r2(end.x), r2(end.y), r2(end.z)]);
+    const se = toShared(end, new V());
+    ends.push([r2(se.x), r2(se.y), r2(se.z)]);
     hits.forEach((h, k) => {
       const pt = o.clone().addScaledVector(dir, h.t);
       if (h.kind === 'bot') {
@@ -539,7 +589,7 @@ function fire(w, lock) {
   }
   downs.forEach(p => { if (projById.has(p.id)) shootDownProj(p, true); });
   dmgMap.forEach((e, b) => hitBot(b, e.dmg, e.dist, w));
-  if (G.link) G.link.send({ k: 'fx', e: ends });
+  if (G.link) { const o = toShared(camera.position, new V()); G.link.send({ k: 'fx', e: ends, a: ANCHOR.set ? 1 : 0, o: [r2(o.x), r2(o.y), r2(o.z)] }); }
 }
 
 function splash(pt, dist, w, dmgMap) {
@@ -595,14 +645,14 @@ function killBot(b, mine) {
 }
 
 // ---------- effects ----------
-function spawnBeam(a, b, w, who) {
+function spawnBeam(a, b, w, who, color) {
   const bm = beams.find(x => x.life <= 0) || beams[0];
   const len = a.distanceTo(b);
   const width = w ? w.beam : 0.006;
   bm.m.position.copy(a);
   bm.m.quaternion.setFromUnitVectors(UP, tmp.subVectors(b, a).normalize());
   bm.m.scale.set(width, len, width);
-  bm.m.material.color.copy(who === 'enemy' ? enemyColor : who === 'partner' ? partnerColor : beamColor);
+  bm.m.material.color.copy(color || (who === 'enemy' ? enemyColor : who === 'partner' ? partnerColor : beamColor));
   bm.max = bm.life = w ? w.life : 0.15;
   bm.m.visible = true;
 }
@@ -815,7 +865,13 @@ function onMsg(m) {
   switch (m.k) {
     case 'h': { const b = botById.get(m.id); if (b && b.alive && G.mode === 'host') { b.hp -= m.d; b.flash = 0.09; if (b.bar) b.bar.g.visible = true; if (b.hp <= 0) killBot(b, false); } break; }
     case 'pd': { const p = projById.get(m.id); if (p) { spark(p.pos, p.r * 2, p.pos.distanceTo(EYE)); removeProj(p); } break; }
-    case 'fx': (m.e || []).forEach(e => spawnBeam(new V(0.6, 1.2, 0.2), new V(e[0], e[1], e[2]), WEAPONS[0], 'partner')); break;
+    case 'fx': {
+      // With both phones anchored, the partner's beam starts where the partner really stands.
+      const both = m.a && ANCHOR.set;
+      const from = both && m.o ? fromShared(new V(m.o[0], m.o[1] - 0.2, m.o[2]), new V()) : new V(0.6, 1.2, 0.2);
+      (m.e || []).forEach(e => spawnBeam(from, both ? fromShared(new V(e[0], e[1], e[2]), new V()) : new V(e[0], e[1], e[2]), WEAPONS[0], 'partner'));
+      break;
+    }
     case 's': applySnap(m); break;
     case 'kill': {
       const b = botById.get(m.id);
@@ -835,10 +891,12 @@ function onMsg(m) {
   }
 }
 function sendSnap() {
+  const sh = v => toShared(v, tmp), sv = v => toShared(v, tmp2, true);
   G.link.send({
-    k: 's', w: G.wave, sh: Math.round(G.shield),
-    b: bots.filter(b => b.alive).map(b => [b.id, BOT_TYPES.indexOf(b.type), r2(b.g.position.x), r2(b.g.position.y), r2(b.g.position.z), r2(b.hp / b.max), b.charging ? 1 : 0]),
-    p: projs.map(p => [p.id, r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r2(p.vel.x), r2(p.vel.y), r2(p.vel.z), p.r, p.big ? 1 : 0]),
+    k: 's', w: G.wave, sh: Math.round(G.shield), a: ANCHOR.set ? 1 : 0,
+    b: bots.filter(b => b.alive).map(b => { const q = sh(b.g.position); return [b.id, BOT_TYPES.indexOf(b.type), r2(q.x), r2(q.y), r2(q.z), r2(b.hp / b.max), b.charging ? 1 : 0, b.emerge ? r2(b.g.scale.x / b.def.size) : 1]; }),
+    p: projs.map(p => { const q = sh(p.pos), v = sv(p.vel); return [p.id, r2(q.x), r2(q.y), r2(q.z), r2(v.x), r2(v.y), r2(v.z), p.r, p.big ? 1 : 0]; }),
+    pt: [...PORTALS.values()].map(p => { const q = sh(p.pos); return [p.id, r2(q.x), r2(q.y), r2(q.z), r2(p.yaw - (ANCHOR.set ? ANCHOR.yaw : 0))]; }),
   });
 }
 function applySnap(m) {
@@ -846,11 +904,14 @@ function applySnap(m) {
   if (m.sh < G.shield - 0.5) hurtFx();
   G.shield = m.sh;
   const seen = new Set();
-  for (const [id, ti, x, y, z, hp, ch] of m.b) {
+  const conv = !!m.a; // positions are relative to the shared anchor
+  for (const [id, ti, x0, y0, z0, hp, ch, sc] of m.b) {
     seen.add(id);
+    const { x, y, z } = conv ? fromShared(tmp3.set(x0, y0, z0), new V()) : { x: x0, y: y0, z: z0 };
     let b = botById.get(id);
     if (!b) { b = makeBot(BOT_TYPES[ti], new V(x, y, z), id); if (BOT_TYPES[ti] === 'colossus') audio.play('giant'); }
     if (!b.alive) continue;
+    b.g.scale.setScalar(b.def.size * (sc || 1));
     b.target.set(x, y, z);
     b.hp = hp * b.max;
     if (hp < 0.999 && b.bar) b.bar.g.visible = true;
@@ -858,13 +919,20 @@ function applySnap(m) {
   }
   bots.forEach(b => { if (b.alive && !seen.has(b.id)) { b.alive = false; b.die = 0.6; } });
   const seenP = new Set();
-  for (const [id, x, y, z, vx, vy, vz, r, big] of m.p) {
+  for (const [id, x0, y0, z0, vx0, vy0, vz0, r, big] of m.p) {
     seenP.add(id);
+    const q = conv ? fromShared(tmp3.set(x0, y0, z0), new V()) : new V(x0, y0, z0);
+    const w = conv ? fromShared(tmp2.set(vx0, vy0, vz0), new V(), true) : new V(vx0, vy0, vz0);
+    const [x, y, z, vx, vy, vz] = [q.x, q.y, q.z, w.x, w.y, w.z];
     const p = projById.get(id);
     if (!p) addProj(id, new V(x, y, z), new V(vx, vy, vz), r, 0, !!big);
     else { p.tgt.set(x, y, z); p.vel.set(vx, vy, vz); }
   }
   projs.slice().forEach(p => { if (!seenP.has(p.id)) removeProj(p); });
+  for (const [pid, x, y, z, yaw] of m.pt || []) {
+    const q = conv ? fromShared(tmp3.set(x, y, z), new V()) : new V(x, y, z);
+    ensurePortal(pid, q, yaw + (conv && ANCHOR.set ? ANCHOR.yaw : 0), false);
+  }
 }
 function onLinkDown() {
   if (!G.active) return;
@@ -890,6 +958,7 @@ function update(dt) {
     G.time += dt;
     if (G.mode === 'pvp') pvpUpdate(dt);
     else if (G.mode !== 'guest') { waveUpdate(dt); for (const b of bots) if (b.alive) aiBot(b, dt); }
+    if (G.mode !== 'pvp') { portalsUpdate(dt); dronesUpdate(dt); }
     updateProjs(dt);
     if (G.firing && G.time >= G.nextShot) {
       const w = weapon(); G.nextShot = G.time + 1 / w.rate;
@@ -913,7 +982,7 @@ async function startCamera() {
   arena.visible = false;
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     if (!G.active) { s.getTracks().forEach(t => t.stop()); return; }
     G.stream = s; video.srcObject = s;
     video.play().catch(() => {});
@@ -937,11 +1006,15 @@ function clearWorld() {
   sparks.forEach(s => { s.life = 0; s.p.visible = false; });
   rings.forEach(r => { r.life = 0; r.m.visible = false; });
   $('floaters').innerHTML = '';
+  PORTALS.forEach(p => scene.remove(p.obj));
+  PORTALS.clear();
+  Object.assign(ANCHOR, { set: false, pos: new V(), yaw: 0 });
+  clearDrones();
 }
 
 // ---------- ARCore room mapping: real floor, walls, cover, wall bursts, neon scan grid ----------
 // ARCore's world is in meters with y up. The game keeps its floor at y = 0, so everything is shifted by ROOM.ground.
-const ROOM = { on: false, ground: null, ground0: null, floor: false, ver: -1, walls: [], surf: new Map(), cracks: [], gridMat: null, occMat: null };
+const ROOM = { on: false, ground: null, ground0: null, floor: false, ver: -1, imgVer: -1, walls: [], surf: new Map(), cracks: [], gridMat: null, occMat: null };
 const tmpM = new THREE.Matrix4(), tmpS = new V();
 
 function roomMats() {
@@ -960,7 +1033,7 @@ function roomMats() {
 function enterRoom() {
   roomMats();
   ROOM.gridMat.uniforms.uColor.value.copy(beamColor);
-  Object.assign(ROOM, { on: true, ground: null, ground0: null, floor: false, ver: -1, walls: [] });
+  Object.assign(ROOM, { on: true, ground: null, ground0: null, floor: false, ver: -1, imgVer: -1, walls: [] });
   document.body.classList.add('ar');
   arena.visible = false;
   G.gyro = true; // no drag-to-look: the phone's real movement aims
@@ -991,6 +1064,14 @@ function roomUpdate(dt) {
   tmpM.decompose(camera.position, camera.quaternion, tmpS);
   if (ROOM.ground0 === null) ROOM.ground0 = camera.position.y - 1.45; // until a real floor is found
   if (AR.planesVer !== ROOM.ver) syncSurfaces(camera.position.y);
+  if (AR.imagesVer !== ROOM.imgVer) {
+    ROOM.imgVer = AR.imagesVer;
+    const g = ROOM.ground !== null ? ROOM.ground : (ROOM.ground0 || 0);
+    for (const [name, m] of Object.entries(AR.images)) {
+      const code = name === 'anchor' ? 'PSM|ANCHOR' : 'PSM|P|' + name.slice(-1);
+      seeMarker(code, { pos: new V(m[12], m[13] - g, m[14]), yaw: Math.atan2(-m[2], m[0]) });
+    }
+  }
   camera.position.y -= ROOM.ground !== null ? ROOM.ground : ROOM.ground0;
   camera.projectionMatrix.fromArray(AR.proj);
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
@@ -1065,7 +1146,7 @@ function clearShot(b) {
 
 // The Colossus towers over the room: drawn through walls, and walls don't stop shots at it.
 function seeThroughWalls(b) {
-  [b.line, b.body, b.eye].forEach(m => { m.depthTest = false; });
+  b.mats.all.forEach(m => { m.depthTest = false; });
   b.g.traverse(o => { o.renderOrder = 5; });
 }
 
@@ -1129,6 +1210,233 @@ function crack(at, w, R) {
   l.renderOrder = 6;
   scene.add(l);
   ROOM.cracks.push({ l, life: 1.5 });
+}
+
+// ---------- Printed markers: QR portals and the co-op anchor ----------
+const PORTALS = new Map(); // 'A'..'D' -> { id, pos, yaw, obj, open, parts }
+const ANCHOR = { set: false, pos: new V(), yaw: 0 };
+
+// Web camera: QR corners (video pixels) -> where the marker lies in the world.
+function coverMap() {
+  const W = innerWidth, H = innerHeight, vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const s = Math.max(W / vw, H / vh);
+  return { s, ox: (W - vw * s) / 2, oy: (H - vh * s) / 2 };
+}
+function cornerRay(pt, c) {
+  const x = c.ox + pt.x * c.s, y = c.oy + pt.y * c.s;
+  return new V((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+}
+export function markerPose(corners, size) {
+  camera.updateMatrixWorld();
+  const c = coverMap();
+  const rays = corners.map(p => cornerRay(p, c));
+  let ang = 0;
+  for (let i = 0; i < 4; i++) ang += rays[i].angleTo(rays[(i + 1) % 4]);
+  const dist = size / Math.max(1e-4, ang / 4);
+  const mid = rays.reduce((a, r) => a.add(r), new V()).normalize();
+  const center = camera.position.clone().addScaledVector(mid, dist);
+  // The marker lies flat (table or floor): meet each corner ray with that flat plane to get its turn.
+  const hit = r => (Math.abs(r.y) < 1e-3 ? null : camera.position.clone().addScaledVector(r, (center.y - camera.position.y) / r.y));
+  const tl = hit(rays[0]), tr = hit(rays[1]);
+  const yaw = tl && tr ? Math.atan2(-(tr.z - tl.z), tr.x - tl.x) : facingYaw();
+  return { pos: center, yaw };
+}
+function onWebMarker(text, corners) {
+  if (!G.active) return;
+  if (text.startsWith('PSM|P|')) seeMarker(text, markerPose(corners, MARKERS.portalQR));
+  else if (text === 'PSM|ANCHOR') seeMarker(text, markerPose(corners, MARKERS.anchorQR));
+}
+function seeMarker(text, pose) {
+  if (G.mode === 'pvp') return;
+  if (text === 'PSM|ANCHOR') {
+    if (!ANCHOR.set) { announce('ANCHOR LOCKED', null, 1300); audio.ui('chime'); }
+    if (ANCHOR.set) { ANCHOR.pos.lerp(pose.pos, 0.3); ANCHOR.yaw = pose.yaw; } else { ANCHOR.pos.copy(pose.pos); ANCHOR.yaw = pose.yaw; }
+    ANCHOR.set = true;
+    return;
+  }
+  const id = text.slice(-1);
+  if (!/[A-D]/.test(id) || G.mode === 'guest') return; // the host decides where bots come from
+  ensurePortal(id, pose.pos, pose.yaw, true);
+}
+function ensurePortal(id, pos, yaw, smooth) {
+  let p = PORTALS.get(id);
+  if (!p) {
+    p = { id, pos: pos.clone(), yaw, obj: makeRift(), open: 0 };
+    scene.add(p.obj);
+    PORTALS.set(id, p);
+    progress.portals = (progress.portals || 0) + 1;
+    const a = $('alert'); a.textContent = `PORTAL ${id} OPEN`; a.classList.add('show'); setTimeout(() => a.classList.remove('show'), 1400);
+    audio.play('crack');
+  } else if (smooth) { p.pos.lerp(pos, 0.3); p.yaw = yaw; } else { p.pos.copy(pos); p.yaw = yaw; }
+  p.obj.position.set(p.pos.x, p.pos.y + 0.002, p.pos.z);
+  p.obj.rotation.y = p.yaw;
+}
+function makeRift() {
+  const size = MARKERS.portalImg * 1.5;
+  let obj;
+  if (GLB.rift) {
+    obj = instBot('rift', enemyColor, new THREE.Color().copy(enemyColor).lerp(new THREE.Color(0x8a2be2), 0.5)).g;
+  } else {
+    obj = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: enemyColor, side: THREE.DoubleSide }));
+  }
+  obj.userData.size = size;
+  obj.scale.setScalar(0.001);
+  return obj;
+}
+function portalsUpdate(dt) {
+  PORTALS.forEach(p => {
+    p.open = Math.min(1, p.open + dt * 1.6);
+    const k = 1 - Math.pow(1 - p.open, 3);
+    p.obj.scale.setScalar(p.obj.userData.size * Math.max(0.001, k) * (1 + Math.sin(G.time * 6) * 0.03));
+    const shards = p.obj.getObjectByName('shards');
+    if (shards) shards.rotation.y += dt * 0.8;
+  });
+}
+// Bots crawl out of a portal: they rise out of the rift growing to full size, then drop to the floor.
+function portalSpawn(type) {
+  const list = [...PORTALS.values()];
+  const p = list[Math.floor(Math.random() * list.length)];
+  const b = makeBot(type, p.pos.clone(), G.nextId++);
+  b.emerge = { t: 0, dur: type === 'brute' ? 1.8 : type === 'trooper' ? 1.4 : 1.0, y0: p.pos.y, vy: 0, falling: false };
+  b.g.scale.setScalar(b.def.size * 0.06);
+  b.baseY = p.pos.y + (b.def.fly ? 0.4 : 0);
+  spark(p.pos, 0.3, p.pos.distanceTo(EYE));
+  audio.play('crack');
+  return b;
+}
+function emergeUpdate(b, dt) {
+  const e = b.emerge, pos = b.g.position;
+  if (!e.falling) {
+    e.t += dt;
+    const k = Math.min(1, e.t / e.dur);
+    b.g.scale.setScalar(b.def.size * (0.06 + 0.94 * (1 - Math.pow(1 - k, 2))));
+    pos.y = e.y0 + (b.def.fly ? k * 0.4 : 0);
+    b.walk = b.def.speed * 0.6;
+    if (k < 1) return;
+    if (!b.def.fly && e.y0 > 0.15) { e.falling = true; return; } // jumps off the table
+    b.emerge = null;
+    return;
+  }
+  e.vy -= 9.8 * dt;
+  pos.y += e.vy * dt;
+  if (pos.y <= 0) { pos.y = 0; b.emerge = null; spark(pos.clone(), b.def.size, pos.distanceTo(EYE)); if (S.fx === 'full' && b.def.size > 1) G.shake = Math.max(G.shake, 0.4); }
+}
+
+// Shared frame for co-op: positions relative to the printed anchor, so both phones agree.
+function rotY(x, z, a) { const c = Math.cos(a), s = Math.sin(a); return [x * c + z * s, -x * s + z * c]; }
+function toShared(v, out, dir = false) {
+  if (!ANCHOR.set) return out.copy(v);
+  const [x, z] = rotY(v.x - (dir ? 0 : ANCHOR.pos.x), v.z - (dir ? 0 : ANCHOR.pos.z), -ANCHOR.yaw);
+  return out.set(x, v.y, z);
+}
+function fromShared(v, out, dir = false) {
+  if (!ANCHOR.set) return out.copy(v);
+  const [x, z] = rotY(v.x, v.z, ANCHOR.yaw);
+  return out.set(x + (dir ? 0 : ANCHOR.pos.x), v.y, z + (dir ? 0 : ANCHOR.pos.z));
+}
+
+// PvP: read a chest badge inside the person's box (or the middle of the view when nobody is spotted).
+async function readBadge(area) {
+  if (!G.stream) return null;
+  const r = area ? [area[0] - area[2] * 0.15, area[1], area[2] * 1.3, area[3] * 1.15] : [0.3, 0.3, 0.4, 0.4];
+  const text = await readRegion(video, r[0], r[1], r[2], r[3]);
+  const m = text && /^PSM\|B\|(P[1-3])$/.exec(text);
+  return m ? m[1].toLowerCase() : null;
+}
+
+// ---------- Drone sentries (bought in the Armory; never in PvP) ----------
+const DRN = [];
+function droneStat(def, key) { const lv = ((progress.drones || {})[def.id] || {})[key] || 0; return def[key] * (1 + 0.25 * lv); }
+function spawnDrones() {
+  clearDrones();
+  DRONES.filter(d => ((progress.drones || {})[d.id] || {}).owned).forEach((def, i) => {
+    const color = accentColor(def.hue, 0.58);
+    let g, mats, parts;
+    if (GLB.drone) {
+      ({ g, mats, parts } = instBot('drone', color, new THREE.Color(0xffffff)));
+      ['pod_scout', 'pod_guardian', 'pod_striker'].forEach(n => { const o = g.getObjectByName(n); if (o) o.visible = n === def.pod; });
+      parts.glb = true;
+    } else {
+      g = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color }));
+      mats = { all: [g.material] }; parts = { rotors: [], glb: false };
+    }
+    g.scale.setScalar(1.4); // real size is ~15 cm; a bit bigger reads better on a phone
+    g.position.copy(EYE).add(new V(0, 0.3, 0));
+    scene.add(g);
+    const max = droneStat(def, 'armor');
+    DRN.push({ def, g, mats, parts, hp: max, max, next: rand(0.2, 0.8), slot: DRONES.indexOf(def), down: false, wave: G.wave, color });
+  });
+  updateDroneHud();
+}
+function clearDrones() { DRN.forEach(d => { scene.remove(d.g); d.mats.all.forEach(m => m.dispose()); }); DRN.length = 0; updateDroneHud(); }
+function dronesUpdate(dt) {
+  for (const d of DRN) {
+    if (d.down) {
+      if (G.wave !== d.wave) { d.down = false; d.hp = d.max; d.g.visible = true; announce(`${d.def.name.toUpperCase()} BACK ONLINE`, null, 1000); updateDroneHud(); }
+      continue;
+    }
+    // Each drone keeps its own spot in front of you (left, middle, right), a little above eye level.
+    const a = facingYaw() + (d.slot - 1) * 0.75 + Math.sin(G.time * 0.6 + d.slot) * 0.12;
+    const want = tmp.set(EYE.x + Math.sin(a) * 0.85, EYE.y + 0.3 + Math.sin(G.time * 2 + d.slot) * 0.04, EYE.z - Math.cos(a) * 0.85);
+    d.g.position.lerp(want, 1 - Math.exp(-dt * 4));
+    d.parts.rotors.forEach(r => { r.rotation.y += dt * 40; });
+    d.next -= dt;
+    if (d.next > 0) continue;
+    const range = droneStat(d.def, 'range');
+    let best = null, bd = range;
+    for (const b of bots) {
+      if (!b.alive) continue;
+      const c = centerOf(b, tmp2);
+      const dist = c.distanceTo(d.g.position);
+      if (dist > bd) continue;
+      if (ROOM.on && !b.def.boss && rayWall(d.g.position, tmp3.subVectors(c, d.g.position).normalize()) < dist) continue;
+      tmp3.copy(c).project(camera);
+      if (tmp3.z < 1 && personAt((tmp3.x + 1) / 2 * innerWidth, (1 - tmp3.y) / 2 * innerHeight)) continue; // never through a real person
+      best = b; bd = dist;
+    }
+    if (!best) { d.next = 0.3; continue; }
+    d.next = 1 / droneStat(d.def, 'rate');
+    const c = centerOf(best, new V());
+    d.g.lookAt(c.x, d.g.position.y, c.z);
+    spawnBeam(d.g.position.clone(), c, { beam: 0.006, life: 0.1 }, 'drone', d.color);
+    audio.play('fire', 'smg');
+    droneHit(best, droneStat(d.def, 'dmg'), d, bd);
+  }
+}
+function droneHit(b, dmg, d, dist) {
+  if (!b.alive) return;
+  b.flash = 0.09;
+  if (b.bar) b.bar.g.visible = true;
+  progress.droneHits = (progress.droneHits || 0) + 1;
+  let killed = false, pts = 1;
+  if (G.mode === 'guest') { if (G.link) G.link.send({ k: 'h', id: b.id, d: r2(dmg) }); b.hp = Math.max(0.01, b.hp - dmg); }
+  else { b.hp -= dmg; if (b.hp <= 0) { killed = true; pts += b.def.pts; killBot(b, true); } }
+  award(pts);
+  recordHit({ t: Date.now(), mode: G.mode, weapon: 'drone-' + d.def.id, bot: b.type, dmg: r2(dmg), kill: killed, dist: Math.round(dist * 10) / 10, pts, auto: true });
+  if (killed) floaterAt(centerOf(b, tmp), '+' + pts, true);
+}
+// A drone flying in the way takes the hit. The Guardian's shield ring covers a wide area around it.
+function droneBlock(p) {
+  for (const d of DRN) {
+    if (d.down) continue;
+    const r = d.def.id === 'guardian' ? 0.6 : 0.2;
+    if (p.pos.distanceTo(d.g.position) > r + p.r) continue;
+    d.hp -= p.dmg;
+    spark(p.pos, 0.3, p.pos.distanceTo(EYE));
+    if (d.hp <= 0) {
+      d.down = true; d.wave = G.wave; d.g.visible = false;
+      ring(d.g.position.clone(), 0.4);
+      announce(`${d.def.name.toUpperCase()} DOWN · BACK NEXT WAVE`, null, 1500);
+    }
+    updateDroneHud();
+    return true;
+  }
+  return false;
+}
+function updateDroneHud() {
+  const el = $('droneHud');
+  if (!el) return;
+  el.innerHTML = DRN.map(d => `<span style="--c:#${d.color.getHexString()}" class="${d.down ? 'down' : ''}"><i style="width:${Math.max(0, d.hp / d.max * 100)}%"></i>${d.def.name.toUpperCase()}</span>`).join('');
 }
 
 // ---------- PvP: 2-3 players, every player for themselves ----------
@@ -1227,14 +1535,23 @@ function pvpFire(w) {
   const dir = new V(0, 0, -1).applyQuaternion(camera.quaternion);
   spawnBeam(camera.localToWorld(new V(0.12, -0.17, -0.35)), camera.position.clone().addScaledVector(dir, 6), w, 'me');
   const p = personAt();
-  if (!p) return;
   const front = camera.localToWorld(new V(0, 0.12, -1));
-  if (!p.color) { floaterAt(front, 'COLOR?', false); return; }
-  if (p.color === me.color) return;
-  const to = Object.values(PV.players).find(q => q.color === p.color && !q.gone);
-  if (!to) { floaterAt(front, 'NOT IN MATCH', false); return; }
-  if (PV.role === 'host') pvpTag(PV.me, to.id, w.pvp, w.id);
-  else if (PV.hostLink) PV.hostLink.send({ k: 'tag', to: to.id, d: w.pvp, w: w.id });
+  // 1) A printed chest badge inside the targeted person (or the middle of the view) says exactly who it is.
+  readBadge(p ? p.hit : null).then(badge => {
+    if (!G.active || G.over) return;
+    let to = badge ? PV.players[badge] : null;
+    if (to && (to.id === PV.me || to.gone)) return;
+    // 2) Otherwise the shirt color.
+    if (!to) {
+      if (!p) return;
+      if (!p.color) { floaterAt(front, 'COLOR?', false); return; }
+      if (p.color === me.color) return;
+      to = Object.values(PV.players).find(q => q.color === p.color && !q.gone);
+    }
+    if (!to) { floaterAt(front, 'NOT IN MATCH', false); return; }
+    if (PV.role === 'host') pvpTag(PV.me, to.id, w.pvp, w.id);
+    else if (PV.hostLink) PV.hostLink.send({ k: 'tag', to: to.id, d: w.pvp, w: w.id });
+  });
 }
 function pvpUpdate(dt) {
   PV.left = Math.max(0, PV.left - dt);
@@ -1303,9 +1620,11 @@ export async function startGame(mode, link, pv) {
   $('hShieldL').textContent = pvp ? 'HEALTH' : 'SHIELD';
   $('hHitsL').textContent = pvp ? 'TAGS' : 'HITS';
   $('pvpBoard').hidden = !pvp;
+  $('droneHud').hidden = pvp;
   $('xhair').style.color = ''; $('xhairNote').textContent = ''; $('hFire').disabled = false;
   if (pvp) pvpStart(pv);
   applyGameTheme();
+  if (!pvp) spawnDrones();
   document.body.classList.add('ingame');
   setView(view);
   view.resize(innerWidth, innerHeight);
@@ -1324,6 +1643,7 @@ export async function startGame(mode, link, pv) {
   }
   await startCamera();
   if (!G.active) return;
+  if (G.stream && !pvp) startMarkerScan(video, onWebMarker);
   if (G.stream) {
     // Spot real people the whole game: friendly markers vs bots, shirt colors in PvP.
     startPeople(video, { body: pvp, hz: pvp ? 8 : 4 }, pvp ? 'pvp' : 'friendly', PV.colorTag).then(ok => {
@@ -1335,6 +1655,7 @@ export function stopGame() {
   G.active = false; G.firing = false;
   $('hFire').classList.remove('held');
   removeEventListener('deviceorientation', onOrient);
+  stopMarkerScan();
   leaveRoom();
   stopPeople();
   stopCamera();
@@ -1381,6 +1702,13 @@ export const debug = {
   ROOM,
   rayWall,
   place: (type, x, y, z) => makeBot(type, new V(x, y, z), G.nextId++),
+  seeMarker: (text, x, y, z, yaw = 0) => seeMarker(text, { pos: new V(x, y, z), yaw }),
+  markerPose,
+  onWebMarker,
+  PORTALS, ANCHOR, DRN,
+  portalSpawn,
+  spawnDrones,
+  shoot: (x, y, z, vx, vy, vz) => addProj(G.nextId++, new V(x, y, z), new V(vx, vy, vz), 0.1, 6, false),
   wallBurst,
   takeCover,
   clearShot,

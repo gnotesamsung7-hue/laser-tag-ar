@@ -1,0 +1,48 @@
+<!-- Predator Scope · Scout drone sentry for MuJoCo.
+     Body = Mark's own 3D scan of his drone (meshes/drone_body.stl), 135 g, front = -Y.
+     Actuators: 4 rotor thrusts (0..1 N each, with a little yaw torque) and the turret turn. -->
+<mujoco model="predator_scope_scout">
+  <compiler angle="radian" meshdir="meshes"/>
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <visual><headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3"/><global offwidth="1200" offheight="900"/></visual>
+  <asset>
+    <mesh name="body" file="drone_body.stl"/>
+    <texture name="grid" type="2d" builtin="checker" width="256" height="256" rgb1="0.12 0.11 0.16" rgb2="0.16 0.15 0.22"/>
+    <material name="floor" texture="grid" texrepeat="8 8"/>
+    <material name="armor" rgba="0.10 0.10 0.13 1" specular="0.6" shininess="0.6"/>
+    <material name="neon" rgba="0.2 0.9 1 1" emission="1"/>
+    <material name="prop" rgba="0.7 0.85 1 0.35"/>
+  </asset>
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>
+    <geom name="floor" type="plane" size="3 3 0.1" material="floor"/>
+    <body name="scout" pos="0 0 0.4">
+      <freejoint name="root"/>
+      <geom name="body_visual" type="mesh" mesh="body" material="armor" contype="0" conaffinity="0" mass="0"/>
+      <geom name="body_collision" type="box" size="0.075 0.062 0.024" pos="0 0 0.024" mass="0.135" rgba="0 0 0 0"/>
+      <site name="rotor_0" pos="-0.045 -0.034 0.027" type="cylinder" size="0.019 0.001" material="prop"/>
+      <site name="rotor_1" pos="0.045 -0.034 0.027" type="cylinder" size="0.019 0.001" material="prop"/>
+      <site name="rotor_2" pos="-0.045 0.035 0.027" type="cylinder" size="0.019 0.001" material="prop"/>
+      <site name="rotor_3" pos="0.045 0.035 0.027" type="cylinder" size="0.019 0.001" material="prop"/>
+      <site name="imu" pos="0 0 0.024" size="0.004"/>
+      <body name="turret" pos="0 -0.02 -0.002">
+        <joint name="turret_yaw" type="hinge" axis="0 0 1" range="-3.14 3.14" damping="0.0005"/>
+        <geom name="sensor" type="sphere" size="0.014" material="armor" mass="0.004"/>
+        <geom name="gun" type="capsule" fromto="0 -0.01 -0.004 0 -0.05 -0.004" size="0.004" material="neon" mass="0.001"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <!-- Diagonal rotors spin opposite ways, so their small yaw torques cancel out. -->
+    <motor name="thrust_0" site="rotor_0" gear="0 0 1 0 0 0.006" ctrlrange="0 1"/>
+    <motor name="thrust_1" site="rotor_1" gear="0 0 1 0 0 -0.006" ctrlrange="0 1"/>
+    <motor name="thrust_2" site="rotor_2" gear="0 0 1 0 0 -0.006" ctrlrange="0 1"/>
+    <motor name="thrust_3" site="rotor_3" gear="0 0 1 0 0 0.006" ctrlrange="0 1"/>
+    <position name="turret" joint="turret_yaw" kp="0.004" ctrlrange="-3.14 3.14"/>
+  </actuator>
+  <sensor>
+    <framepos name="pos" objtype="site" objname="imu"/>
+    <framequat name="quat" objtype="site" objname="imu"/>
+    <gyro name="gyro" site="imu"/>
+  </sensor>
+</mujoco>

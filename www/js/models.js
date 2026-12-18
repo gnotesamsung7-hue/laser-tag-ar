@@ -1,6 +1,7 @@
 // Procedural neon bot models. Every model is built 1 unit tall, facing +Z,
 // and scaled to its real size (Mite 6 cm … Colossus 16 m).
 import * as THREE from '../vendor/three.module.min.js';
+import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
 const edgeCache = new WeakMap();
 function edges(g) {
@@ -141,3 +142,13 @@ export const HIT = {
   brute:    { s: [[0, 0.22, 0, 0.26], [0, 0.62, 0, 0.45], [0, 0.92, 0, 0.17]], cy: 0.66 },
   colossus: { s: [[0, 0.14, 0, 0.16], [0, 0.38, 0, 0.17], [0, 0.6, 0, 0.23], [0, 0.78, 0, 0.23], [0, 0.93, 0, 0.11]], cy: 0.72 },
 };
+
+// Blender-made models (tools/make_models.py). Missing or broken files fall back to buildBot().
+export const GLB = {};
+export function loadModels() {
+  const loader = new GLTFLoader();
+  const names = ['mite', 'wasp', 'hound', 'trooper', 'brute', 'colossus', 'drone', 'rift'];
+  return Promise.all(names.map(n => loader.loadAsync(new URL(`../models/${n}.glb`, import.meta.url).href)
+    .then(gl => { GLB[n] = gl.scene; })
+    .catch(() => { /* keep the block-shape fallback */ })));
+}

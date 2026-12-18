@@ -3,6 +3,8 @@ package com.gnotesamsung7.predatorscope;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
@@ -14,6 +16,8 @@ import android.view.View;
 import android.webkit.WebView;
 
 import com.google.ar.core.ArCoreApk;
+import com.google.ar.core.AugmentedImage;
+import com.google.ar.core.AugmentedImageDatabase;
 import com.google.ar.core.Camera;
 import com.google.ar.core.Config;
 import com.google.ar.core.Coordinates2d;
@@ -27,6 +31,7 @@ import com.google.mlkit.vision.face.FaceDetection;
 import com.google.mlkit.vision.face.FaceDetector;
 import com.google.mlkit.vision.face.FaceDetectorOptions;
 
+import java.io.InputStream;
 import java.util.List;
 
 import javax.microedition.khronos.egl.EGLConfig;
@@ -34,7 +39,8 @@ import javax.microedition.khronos.opengles.GL10;
 
 /**
  * Live room mapping with ARCore: draws the camera, tracks the phone in 3D, finds floors and walls,
- * and spots faces with ML Kit (offline). Sends everything to the game page as small JSON messages.
+ * tracks the printed portal and anchor markers, and spots faces with ML Kit (offline).
+ * Sends everything to the game page as small JSON messages.
  */
 class ArLayer implements GLSurfaceView.Renderer {
     static final int REQ_AR = 8;
@@ -108,6 +114,7 @@ class ArLayer implements GLSurfaceView.Renderer {
                 cfg.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);
                 cfg.setFocusMode(Config.FocusMode.AUTO);
                 cfg.setLightEstimationMode(Config.LightEstimationMode.DISABLED);
+                cfg.setAugmentedImageDatabase(markerDatabase(session));
                 session.configure(cfg);
                 imageRotation = sensorRotation();
             }
@@ -162,6 +169,22 @@ class ArLayer implements GLSurfaceView.Renderer {
     private void closeSession() {
         try { if (session != null) session.close(); } catch (Exception ignored) { }
         session = null;
+    }
+
+    /** The printed markers (same PNGs as the A4 sheets, from assets/www/markers), with their real width in meters. */
+    private AugmentedImageDatabase markerDatabase(Session s) {
+        AugmentedImageDatabase db = new AugmentedImageDatabase(s);
+        String[] names = {"portal-A", "portal-B", "portal-C", "portal-D", "anchor"};
+        float[] widths = {0.135f, 0.135f, 0.135f, 0.135f, 0.18f};
+        for (int i = 0; i < names.length; i++) {
+            try (InputStream in = act.getAssets().open("www/markers/" + names[i] + ".png")) {
+                Bitmap bmp = BitmapFactory.decodeStream(in);
+                db.addImage(names[i], bmp, widths[i]);
+            } catch (Exception ignored) {
+                // A marker ARCore can't use is skipped; the others still work.
+            }
+        }
+        return db;
     }
 
     private int sensorRotation() {
@@ -239,6 +262,19 @@ class ArLayer implements GLSurfaceView.Renderer {
         appendFloats(sb, view);
         sb.append(",\"p\":");
         appendFloats(sb, proj);
+        boolean firstImg = true;
+        float[] im = new float[16];
+        for (AugmentedImage ai : frame.getUpdatedTrackables(AugmentedImage.class)) {
+            if (ai.getTrackingState() != TrackingState.TRACKING
+                    || ai.getTrackingMethod() != AugmentedImage.TrackingMethod.FULL_TRACKING) continue;
+            ai.getCenterPose().toMatrix(im, 0);
+            sb.append(firstImg ? ",\"im\":[" : ",");
+            firstImg = false;
+            sb.append("{\"n\":\"").append(ai.getName()).append("\",\"m\":");
+            appendFloats(sb, im);
+            sb.append('}');
+        }
+        if (!firstImg) sb.append(']');
         if (withPlanes) {
             sb.append(",\"pl\":[");
             boolean first = true;

@@ -1,5 +1,5 @@
 // Predator Scope — the one place for version, links and game data.
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 export const APP_NAME = 'Predator Scope';
 export const REPO = 'laser-tag-ar';
 export const OWNER = 'gnotesamsung7-hue';
@@ -52,3 +52,19 @@ export const CROSSHAIRS = ['classic', 'ring', 'chevron', 'scope'];
 
 // PvP match length in seconds, and the wait before a tagged-out player is back.
 export const PVP = { duration: 300, respawn: 5, maxPlayers: 3 };
+
+// Drone sentries (v1.3.0). Model: Mark's own 3D scan of his drone (models/drone.glb).
+// Stats at level 0; each upgrade level adds 25% (armor = health of the drone).
+export const DRONES = [
+  { id: 'scout',    name: 'Scout',    cost: 3000,  pod: 'pod_scout',    hue: 190, dmg: 0.5, rate: 2.2, range: 8,  armor: 20, info: 'Quick light shots at anything close.' },
+  { id: 'guardian', name: 'Guardian', cost: 7000,  pod: 'pod_guardian', hue: 140, dmg: 0.6, rate: 1.5, range: 10, armor: 60, info: 'Shield ring blocks shots aimed at you.' },
+  { id: 'striker',  name: 'Striker',  cost: 12000, pod: 'pod_striker',  hue: 320, dmg: 2.5, rate: 1.1, range: 14, armor: 30, info: 'Twin cannons that hit hard.' },
+];
+export const DRONE_UPS = [
+  { id: 'dmg', name: 'Damage' }, { id: 'rate', name: 'Fire rate' }, { id: 'range', name: 'Range' }, { id: 'armor', name: 'Armor' },
+];
+export const DRONE_UP_COST = [500, 900, 1500, 2400, 4000]; // price of level 1..5
+export const DRONE_MAX_LV = 5;
+
+// Printed markers: physical size of the QR code itself (finder-pattern corners), and of the whole image for ARCore.
+export const MARKERS = { portalQR: 0.0704, portalImg: 0.135, anchorQR: 0.0938, anchorImg: 0.18 };
